@@ -42,13 +42,10 @@ public class ChatServiceImpl implements ChatService {
     private static final Logger log = LoggerFactory.getLogger(ChatServiceImpl.class);
 
     /**
-     * 第一阶段固定人设，后续按群聊配置（例如从数据库读取每个群的助手设定）。
+     * 人设来源见 {@link PersonaResolver}：文件（热加载）→ 配置项 → 内置默认。
      * <p>放在 system 角色里而不是拼进用户消息，是为了让上下文更干净、也更省钱。
      */
-    private static final String SYSTEM_PROMPT = """
-            你是 Shana，一个在群聊中参与讨论的中文 AI 助手。
-            回答简洁、直接，不复述别人刚说过的话；不确定时明确说明，不要编造。
-            需要具体数据（例如谁发言最多、群里最近聊了什么）时先调用工具查，不要凭印象回答。""";
+    private final PersonaResolver personaResolver;
 
     /**
      * 拼进 prompt 的事实条数上限。
@@ -78,7 +75,8 @@ public class ChatServiceImpl implements ChatService {
                            ObjectProvider<ConversationSummarizer> summarizer,
                            ObjectProvider<KnowledgeBase> knowledgeBase,
                            @Value("${shana.llm.provider:OPENAI_COMPATIBLE}") LlmProvider provider,
-                           @Value("${shana.rag.enabled:true}") boolean ragEnabled) {
+                           @Value("${shana.rag.enabled:true}") boolean ragEnabled,
+                           PersonaResolver personaResolver) {
         this.conversationMemory = conversationMemory;
         this.agent = agent;
         this.longTermMemory = longTermMemory;
@@ -86,6 +84,7 @@ public class ChatServiceImpl implements ChatService {
         this.knowledgeBase = knowledgeBase;
         this.provider = provider;
         this.ragEnabled = ragEnabled;
+        this.personaResolver = personaResolver;
     }
 
     @Override
@@ -123,7 +122,7 @@ public class ChatServiceImpl implements ChatService {
 
         List<ChatMessage> history = conversationMemory.history(conversationId);
         List<ChatMessage> messages = new ArrayList<>(history.size() + 3);
-        messages.add(ChatMessage.system(SYSTEM_PROMPT));
+        messages.add(ChatMessage.system(personaResolver.resolve()));
         appendLongTermMemory(conversationId, messages);
         appendKnowledge(message, messages);
         messages.addAll(history);

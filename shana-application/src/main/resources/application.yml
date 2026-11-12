@@ -1,5 +1,9 @@
 server:
-  port: ${SERVER_PORT:8080}
+  # 默认不用 8080：Windows 上 Hyper-V / WSL 的 WinNAT 会预留动态端口段
+  # （常见 8023-8122），落在段内的端口绑定会返回 WSAEACCES，
+  # 而 Spring 会误报成 "Port 8080 was already in use"。
+  # 排查命令：netsh int ipv4 show excludedportrange protocol=tcp
+  port: ${SERVER_PORT:18080}
   shutdown: graceful
 
 spring:
@@ -74,6 +78,26 @@ mybatis-plus:
 shana:
   # 由 Maven 资源过滤注入（spring-boot-starter-parent 对 application*.yml 生效）
   version: @project.version@
+  chat:
+    # 人设提示词（system 角色）。留空使用内置默认（智能助手+朋友）；
+    # 也可以用 persona-file：把人设写进一个 markdown 文件，改完保存即生效（热加载，无需重启）。
+    # 优先级：persona-file 存在 > system-prompt > 内置默认。整体替换，不做拼接。
+    system-prompt: ${SHANA_CHAT_SYSTEM_PROMPT:}
+    persona-file: ${SHANA_CHAT_PERSONA_FILE:config/persona.md}
+  tools:
+    web-search:
+      # 联网搜索工具：默认关闭（安全默认值）。打开后模型可搜索最新信息
+      # （LLM 本身永远不能联网，"能上网"靠的就是这类工具）。
+      # 真实配置写 application-secret.yml；这里只放默认值与环境变量兜底
+      enabled: ${SHANA_TOOLS_WEB_SEARCH_ENABLED:false}
+      # bocha（博查，国内直连，中文效果好）/ tavily（面向 AI Agent，每月有免费额度，需能访问境外）
+      provider: ${SHANA_TOOLS_WEB_SEARCH_PROVIDER:bocha}
+      api-key: ${SHANA_TOOLS_WEB_SEARCH_API_KEY:}
+      max-results: 5
+      timeout: 10s
+      # 只给搜索请求挂代理（如 http://127.0.0.1:3169），不影响数据库/Redis/LLM。
+      # 境外供应商（tavily）通常需要；国内供应商（bocha）留空
+      proxy: ${SHANA_TOOLS_WEB_SEARCH_PROXY:}
   memory:
     # 上下文存储：jdbc（PostgreSQL，默认，保留全量历史）/ redis（多实例共享的热窗口）/ memory（进程内，测试与离线演示用）
     store: ${SHANA_MEMORY_STORE:jdbc}
@@ -168,11 +192,11 @@ shana:
   # QQ 渠道（OneBot v11 + NapCat）。默认关闭：没装 NapCat 的部署不该在日志里刷连接失败。
   # 打开方式见 README「接入 QQ」一节——先跑 NapCat 扫码登录，再建一个「WebSocket 服务器」
   qq:
-    enabled: ${SHANA_QQ_ENABLED:false}
+    enabled: ${SHANA_QQ_ENABLED:true}
     # 正向 WS：后端主动连 NapCat。NapCat 那边建的是「WebSocket 服务器」（默认端口 3001）
     ws-url: ${SHANA_QQ_WS_URL:ws://127.0.0.1:3001}
     # 与 NapCat 网络配置里的 token 一致；留空表示不鉴权
-    access-token: ${SHANA_QQ_ACCESS_TOKEN:}
+    access-token: ${SHANA_QQ_ACCESS_TOKEN:VC7V6Lw4Kzkr295QVuVB1nfdqKBcZSHlMCA90MYACz4}
     api-timeout: ${SHANA_QQ_API_TIMEOUT:10s}
     # 心跳兼作"断线探测"：NAT 会悄悄掐掉空闲长连接，不发包就发现不了
     heartbeat-interval: ${SHANA_QQ_HEARTBEAT:30s}

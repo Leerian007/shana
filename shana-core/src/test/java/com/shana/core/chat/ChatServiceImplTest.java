@@ -75,7 +75,7 @@ class ChatServiceImplTest {
         given(registry.get(LlmProvider.OPENAI_COMPATIBLE)).willReturn(llmClient);
         // 用真实 Agent + 空工具表：既覆盖"没有工具时就是一次普通调用"，又不必在测试里复述编排逻辑
         agent = new ToolCallingAgent(registry, new ToolRegistry(List.of()), true, 4);
-        chatService = new ChatServiceImpl(memory, agent, absent(), absent(), absent(), LlmProvider.OPENAI_COMPATIBLE, true);
+        chatService = new ChatServiceImpl(memory, agent, absent(), absent(), absent(), LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
     }
 
     @Test
@@ -214,7 +214,7 @@ class ChatServiceImplTest {
                 5L,
                 List.of(MemoryFact.of(FactKind.PERSON, "张三", "在学 Flink"))));
         chatService = new ChatServiceImpl(memory, agent, present(longTermMemory), absent(), absent(),
-                LlmProvider.OPENAI_COMPATIBLE, true);
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("那 checkpoint 呢")));
         given(llmClient.chat(any())).willReturn(
@@ -239,7 +239,7 @@ class ChatServiceImplTest {
         LongTermMemory longTermMemory = mock(LongTermMemory.class);
         given(longTermMemory.load(CONVERSATION_ID, 10)).willReturn(MemorySnapshot.empty());
         chatService = new ChatServiceImpl(memory, agent, present(longTermMemory), absent(), absent(),
-                LlmProvider.OPENAI_COMPATIBLE, true);
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("你好")));
         given(llmClient.chat(any())).willReturn(
@@ -257,7 +257,7 @@ class ChatServiceImplTest {
     void shouldTriggerSummaryAfterReply() {
         ConversationSummarizer summarizer = mock(ConversationSummarizer.class);
         chatService = new ChatServiceImpl(memory, agent, absent(), present(summarizer), absent(),
-                LlmProvider.OPENAI_COMPATIBLE, true);
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("你好")));
         given(llmClient.chat(any())).willReturn(
@@ -274,7 +274,7 @@ class ChatServiceImplTest {
         ConversationSummarizer summarizer = mock(ConversationSummarizer.class);
         willThrow(new IllegalStateException("队列满了")).given(summarizer).summarizeAsync(CONVERSATION_ID);
         chatService = new ChatServiceImpl(memory, agent, absent(), present(summarizer), absent(),
-                LlmProvider.OPENAI_COMPATIBLE, true);
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("你好")));
         given(llmClient.chat(any())).willReturn(
@@ -292,7 +292,7 @@ class ChatServiceImplTest {
         given(knowledgeBase.search("checkpoint 怎么配", 4)).willReturn(List.of(
                 new RetrievedChunk(11L, 1L, "Flink 运维手册", "checkpoint 需要先配置 state backend", 0.82)));
         chatService = new ChatServiceImpl(memory, agent, absent(), absent(), present(knowledgeBase),
-                LlmProvider.OPENAI_COMPATIBLE, true);
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("checkpoint 怎么配")));
         given(llmClient.chat(any())).willReturn(
@@ -317,7 +317,7 @@ class ChatServiceImplTest {
         KnowledgeBase knowledgeBase = mock(KnowledgeBase.class);
         given(knowledgeBase.search(anyString(), anyInt())).willReturn(List.of());
         chatService = new ChatServiceImpl(memory, agent, absent(), absent(), present(knowledgeBase),
-                LlmProvider.OPENAI_COMPATIBLE, true);
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("你好")));
         given(llmClient.chat(any())).willReturn(
@@ -337,7 +337,7 @@ class ChatServiceImplTest {
         given(knowledgeBase.search(anyString(), anyInt()))
                 .willThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "向量化服务超时"));
         chatService = new ChatServiceImpl(memory, agent, absent(), absent(), present(knowledgeBase),
-                LlmProvider.OPENAI_COMPATIBLE, true);
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("你好")));
         given(llmClient.chat(any())).willReturn(
@@ -353,7 +353,7 @@ class ChatServiceImplTest {
     void shouldSkipKnowledgeSearchWhenDisabled() {
         KnowledgeBase knowledgeBase = mock(KnowledgeBase.class);
         chatService = new ChatServiceImpl(memory, agent, absent(), absent(), present(knowledgeBase),
-                LlmProvider.OPENAI_COMPATIBLE, false);
+                LlmProvider.OPENAI_COMPATIBLE, false, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("你好")));
         given(llmClient.chat(any())).willReturn(
@@ -370,7 +370,7 @@ class ChatServiceImplTest {
         ToolRegistry tools = new ToolRegistry(List.of(new FixedResultTool("group_message_stats", "u-1001：12 条")));
         agent = new ToolCallingAgent(registry, tools, true, 4);
         chatService = new ChatServiceImpl(memory, agent, absent(), absent(), absent(),
-                LlmProvider.OPENAI_COMPATIBLE, true);
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
         given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("群里谁最活跃")));
         given(llmClient.chat(any()))
@@ -402,6 +402,39 @@ class ChatServiceImplTest {
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
         assertThat(captor.getValue().hasTools()).isFalse();
+    }
+
+    @Test
+    @DisplayName("配置了自定义人设时整体替换默认值，不做拼接")
+    void shouldUseConfiguredSystemPromptWhenProvided() {
+        ChatServiceImpl custom = new ChatServiceImpl(memory, agent, absent(), absent(), absent(),
+                LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed("你是测试人设，只说反话"));
+        given(memory.history(CONVERSATION_ID)).willReturn(List.of());
+        given(llmClient.chat(any())).willReturn(
+                new ChatResponse("嗯", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
+
+        custom.reply(CONVERSATION_ID, "u-1001", "你好");
+
+        ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient).chat(captor.capture());
+        List<ChatMessage> messages = captor.getValue().messages();
+        assertThat(messages.get(0).role()).isEqualTo(ChatRole.SYSTEM);
+        assertThat(messages.get(0).content()).isEqualTo("你是测试人设，只说反话");
+        assertThat(messages.get(0).content()).doesNotContain("朋友");
+    }
+
+    @Test
+    @DisplayName("人设配置留空时回落到内置默认（朋友式闲聊）")
+    void shouldFallBackToDefaultPromptWhenConfigBlank() {
+        given(memory.history(CONVERSATION_ID)).willReturn(List.of());
+        given(llmClient.chat(any())).willReturn(
+                new ChatResponse("嗯", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
+
+        chatService.reply(CONVERSATION_ID, "u-1001", "你好");
+
+        ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient).chat(captor.capture());
+        assertThat(captor.getValue().messages().get(0).content()).contains("朋友");
     }
 
     /** 固定返回一段文本的工具替身，用来验证"工具结果确实被回填给模型"。 */

@@ -275,7 +275,15 @@ mvn -pl shana-application -am spring-boot:run
 java -jar shana-application/target/shana-application-0.1.0-SNAPSHOT.jar
 ```
 
-默认端口 `8080`，默认 profile 为 `dev`。
+默认端口 `18080`，默认 profile 为 `dev`。想换端口用 `SERVER_PORT=xxxx` 或 `--server.port=xxxx`。
+
+> **为什么不用 8080**：Windows 上 Hyper-V / WSL 的 WinNAT 会预留一段动态端口（常见 `8023-8122`），
+> 绑定落在段内的端口会以 `WSAEACCES` 失败，而 Spring 把它统一翻译成
+> `Port 8080 was already in use`，看着像被别的程序占了，其实没有任何进程在监听。
+> 排查：`netsh int ipv4 show excludedportrange protocol=tcp`；确认空闲还要用
+> `Test-NetConnection` 之外的绑定测试，`Get-NetTCPConnection` 看不到这种占用。
+> 确实想用 8080 的话，管理员执行 `net stop winnat && net start winnat` 让它重新分配
+> （重启后可能再次被占），或用 `netsh int ipv4 add excludedportrange` 把 8080 永久留给自己。
 
 启动时需要能连上 PostgreSQL：Flyway 会在启动阶段执行建表脚本。
 连接信息通过环境变量传入（默认 `localhost:5432/shana`，账号 `shana`）：
@@ -297,7 +305,7 @@ SHANA_MEMORY_STORE=memory FLYWAY_ENABLED=false mvn -pl shana-application spring-
 ### 4. 验证
 
 ```bash
-curl http://localhost:8080/api/v1/health
+curl http://localhost:18080/api/v1/health
 ```
 
 ```json
@@ -318,7 +326,7 @@ curl http://localhost:8080/api/v1/health
 Actuator：
 
 ```bash
-curl http://localhost:8080/actuator/health
+curl http://localhost:18080/actuator/health
 ```
 
 ---
@@ -647,17 +655,17 @@ POST /api/v1/chat
 
 ```bash
 # 上传文档
-curl -X POST http://localhost:8080/api/v1/knowledge/documents \
+curl -X POST http://localhost:18080/api/v1/knowledge/documents \
   -H "Content-Type: application/json" \
   -d '{"title":"Flink 运维手册","source":"docs/flink.md","content":"checkpoint 需要先配置 state backend……"}'
 # → {"code":200,"data":{"documentId":1,"chunkCount":7,"duplicate":false}}
 
 # 单独验证召回（不经过模型）
-curl "http://localhost:8080/api/v1/knowledge/search?q=checkpoint%20怎么配&topK=4"
+curl "http://localhost:18080/api/v1/knowledge/search?q=checkpoint%20怎么配&topK=4"
 # → [{"documentId":1,"documentTitle":"Flink 运维手册","content":"...","score":0.83}]
 
 # 删除文档（片段靠外键级联删除）
-curl -X DELETE http://localhost:8080/api/v1/knowledge/documents/1
+curl -X DELETE http://localhost:18080/api/v1/knowledge/documents/1
 ```
 
 `/search` 的存在是为了可观测：没有它，RAG 出问题时只能靠看模型回答猜
@@ -791,9 +799,24 @@ public interface Tool {
 | 工具 | 作用 | 参数 |
 | --- | --- | --- |
 | `group_message_stats` | 按 `sender_id` 统计当前群最近 N 天每位成员的发言条数 | `days`（1~90，默认 7） |
+| `current_time` | 当前日期、时间与星期（东八区），回答"现在几点""今天星期几" | 无 |
+| `web_search` | 联网搜索最新信息（新闻、价格、版本号等时效性问题） | `query`（必填）、`count`（1~上限，默认 5）、`freshness`（day/week/month/year，可选但强烈建议） |
+
+`web_search` 默认**不注册**（模型看不到它），配置 `shana.tools.web-search.enabled=true`
+并填好 api-key 后生效。LLM 本身永远不能联网——API 就是纯文本进出——"能上网"靠的
+就是这类工具：模型决定搜什么 → 工具调搜索 API → 结果作为工具消息回填 → 模型基于
+结果作答并注明出处。供应商支持 bocha（博查，国内直连）与 tavily。
+
+`freshness` 是时效性的关键：不传时搜索引擎倾向返回相关性高的旧页面（问"今天大盘"
+可能拿到三个月前的收评）。传 `day` 会映射成 Tavily 的 `time_range=day` / 博查的
+`freshness=oneDay`，只返回近期结果；工具同时把每条结果的发布时间带进上下文，
+模型才能判断"这条是不是今天的"。日期对不上时正确行为是说明没搜到，而不是拿旧数据充数。
 
 对外壳和参数的信任度是刻意区分的：`days` 越界会被夹到 1~90（模型给 1000 天也照查 90 天），
 参数不是 JSON 就回落默认值。**参数不完美不该让整次回答失败**。
+
+模型能看到的工具**永远只有代码里注册的这几个**：`ToolRegistry` 只收集 Spring 容器里的
+`Tool` Bean，模型无法自己"发明"工具，也不存在把任意指令交给 shell 的通道。
 
 ### 不落库的东西
 
@@ -808,12 +831,26 @@ public interface Tool {
 | --- | --- | --- |
 | `shana.agent.enabled` | true | 关掉后模型拿不到任何工具，退化成纯对话。排查"是不是工具带偏了"时用 |
 | `shana.agent.max-rounds` | 4 | 一次问答内最多几轮"模型 → 工具 → 模型" |
+| `shana.chat.system-prompt` | 内置默认 | 人设提示词（system 角色），配置后**整体替换**内置默认 |
+| `shana.chat.persona-file` | `config/persona.md` | 人设文件，**存在即最高优先**，按修改时间热加载：改完保存，下一次对话即生效，无需重启 |
+| `shana.tools.web-search.enabled` | false | 联网搜索工具开关 |
+| `shana.tools.web-search.provider` | bocha | `bocha` / `tavily` |
+| `shana.tools.web-search.api-key` | — | 搜索服务密钥，建议放 application-secret.yml |
+
+### 人设的三级来源与热加载
+
+优先级从高到低：**人设文件（热加载）→ 配置项 → 内置默认**，整体替换不拼接。
+默认人设是"智能助手+朋友"：口语短句、接着上文聊、优先用工具拿真实数据、引用搜索结果注明出处。
+
+想自定义性格，建一个 `config/persona.md`（路径可改），写完保存即可——每一轮对话前
+按文件修改时间检查一次，改完的下一条消息就用新人设，**不用重启**。该文件已加入
+gitignore，个人设定不进仓库。
 
 ### 验证
 
 ```bash
 # 问一个必须查数据的问题
-curl -X POST http://localhost:8080/api/v1/chat -H "Content-Type: application/json" \
+curl -X POST http://localhost:18080/api/v1/chat -H "Content-Type: application/json" \
   -d '{"conversationId":"group-1","senderId":"u-1001","message":"这个群最近一周谁发言最多？"}'
 ```
 
@@ -859,19 +896,19 @@ curl -X POST http://localhost:8080/api/v1/chat -H "Content-Type: application/jso
 
 ```bash
 # 批量生成上月（不传 period 即为上月）
-curl -X POST "http://localhost:8080/api/v1/reports/monthly"
+curl -X POST "http://localhost:18080/api/v1/reports/monthly"
 
 # 指定周期批量生成
-curl -X POST "http://localhost:8080/api/v1/reports/monthly?period=2026-10"
+curl -X POST "http://localhost:18080/api/v1/reports/monthly?period=2026-10"
 
 # 单群生成/重跑（覆盖语义）
-curl -X POST "http://localhost:8080/api/v1/reports/monthly/group-alpha?period=2026-10"
+curl -X POST "http://localhost:18080/api/v1/reports/monthly/group-alpha?period=2026-10"
 
 # 列表（摘要，不含 Markdown 正文）
-curl "http://localhost:8080/api/v1/reports/monthly?period=2026-10"
+curl "http://localhost:18080/api/v1/reports/monthly?period=2026-10"
 
 # 详情（含 narrative 与 Markdown 全文）
-curl "http://localhost:8080/api/v1/reports/monthly/group-alpha?period=2026-10"
+curl "http://localhost:18080/api/v1/reports/monthly/group-alpha?period=2026-10"
 ```
 
 `period` 一律可选，缺省为上个月；格式错返回 400，没有报表返回 404，
@@ -941,7 +978,7 @@ shana:
 
 ```bash
 # 1. 造点历史数据后生成
-curl -X POST "http://localhost:8080/api/v1/reports/monthly?period=2026-10"
+curl -X POST "http://localhost:18080/api/v1/reports/monthly?period=2026-10"
 
 # 2. 文件落在这里
 ls reports/2026-10/
@@ -1019,7 +1056,7 @@ while (true) {
 命令行验证：
 
 ```bash
-curl -N -X POST http://localhost:8080/api/v1/chat/stream \
+curl -N -X POST http://localhost:18080/api/v1/chat/stream \
   -H "Content-Type: application/json" \
   -d '{"conversationId":"g1","senderId":"u1","message":"用三句话介绍你自己"}'
 ```
@@ -1079,7 +1116,7 @@ shana:
 
 ```bash
 # 观察事件到达时间：首帧明显早于 done，才说明是真的流式
-curl -N -X POST http://localhost:8080/api/v1/chat/stream \
+curl -N -X POST http://localhost:18080/api/v1/chat/stream \
   -H "Content-Type: application/json" \
   -d '{"conversationId":"g1","message":"用大约 300 字解释向量检索"}'
 ```
@@ -1255,7 +1292,7 @@ SERVER_PORT
 `POST /api/v1/chat`：向指定会话发送一条用户消息，返回助手回复。
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/chat \
+curl -X POST http://localhost:18080/api/v1/chat \
   -H "Content-Type: application/json" \
   -d '{"conversationId":"group-1","senderId":"u-1001","message":"你好"}'
 ```
@@ -1431,7 +1468,7 @@ FLYWAY_ENABLED=false mvn -pl shana-application spring-boot:run
 先去掉阈值直接看分布：
 
 ```bash
-curl "http://localhost:8080/api/v1/knowledge/search?q=你的问题&topK=10"
+curl "http://localhost:18080/api/v1/knowledge/search?q=你的问题&topK=10"
 ```
 
 如果 `score` 普遍低于 0.35，说明阈值偏高，调 `SHANA_RAG_MIN_SCORE`；
