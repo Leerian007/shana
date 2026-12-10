@@ -223,6 +223,20 @@ shana:
     executor-max-size: 8
     executor-queue-capacity: 200
 
+  # OpenAI 兼容接口（/v1/chat/completions）：供 MiGPT / xiaogpt / Home Assistant 等桥接端直接接入，
+  # 实现与小米小爱音箱交互，并自动复用 Shana 的记忆、RAG 与工具能力。
+  openai-compat:
+    enabled: ${SHANA_OPENAI_COMPAT_ENABLED:true}
+    # 可选的 Bearer 鉴权密钥；公网部署时建议配置（例如 sk-shana-xxx），留空表示不校验
+    api-key: ${SHANA_OPENAI_COMPAT_API_KEY:}
+    # 请求未指定 X-Shana-Conversation-Id 和 user 字段时使用的默认会话 ID
+    default-conversation-id: ${SHANA_OPENAI_COMPAT_CONVERSATION_ID:xiaoai:default}
+    model-id: ${SHANA_OPENAI_COMPAT_MODEL_ID:shana}
+    # 对非流式回复做 TTS 清洗（去掉 Markdown、网址、表情），适合音箱直接朗读
+    tts-sanitize: ${SHANA_OPENAI_COMPAT_TTS_SANITIZE:true}
+    # TTS 清洗后的最大字数上限（<= 0 表示不截断）
+    tts-max-chars: ${SHANA_OPENAI_COMPAT_TTS_MAX_CHARS:300}
+
 management:
   endpoints:
     web:
