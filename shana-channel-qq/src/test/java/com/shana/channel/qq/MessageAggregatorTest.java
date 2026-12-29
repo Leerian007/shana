@@ -31,7 +31,7 @@ class MessageAggregatorTest {
         })) {
             aggregator.accept(message("m1", "那个"));
             Thread.sleep(50);
-            aggregator.accept(message("m2", "刚才的报表"));
+            aggregator.accept(message("m2", "刚才的链接"));
             Thread.sleep(50);
             aggregator.accept(message("m3", "能再发一下吗"));
 
@@ -39,7 +39,7 @@ class MessageAggregatorTest {
             // 窗口会滑动，第三条之后还会再等一个窗口；这里再等一轮确认没有第二次触发
             Thread.sleep(300);
             assertThat(received).hasSize(1);
-            assertThat(received.get(0).text()).isEqualTo("那个\n刚才的报表\n能再发一下吗");
+            assertThat(received.get(0).text()).isEqualTo("那个\n刚才的链接\n能再发一下吗");
             // 合并后保留首条 ID，引用回复时引用第一句
             assertThat(received.get(0).messageId()).isEqualTo("m1");
         }
@@ -55,32 +55,12 @@ class MessageAggregatorTest {
             received.add(message);
             latch.countDown();
         })) {
-            aggregator.accept(new IncomingMessage("a1", 1L, 2L, 100L, "normal", "群里的问题", true, null));
-            aggregator.accept(new IncomingMessage("b1", 1L, 3L, null, "friend", "私聊的问题", false, null));
+            aggregator.accept(new IncomingMessage("a1", 1L, 2L, "friend", "第一人的问题", null));
+            aggregator.accept(new IncomingMessage("b1", 1L, 3L, "friend", "第二人的问题", null));
 
             assertThat(latch.await(2, TimeUnit.SECONDS)).isTrue();
             assertThat(received).extracting(IncomingMessage::conversationId)
-                    .containsExactlyInAnyOrder("qq:group:100", "qq:private:3");
-        }
-    }
-
-    @Test
-    @DisplayName("同一个群里两个人同时说话：各自成桶，不会拼成一句")
-    void shouldNotMergeDifferentSenders() throws Exception {
-        List<IncomingMessage> received = new CopyOnWriteArrayList<>();
-        CountDownLatch latch = new CountDownLatch(2);
-        try (MessageAggregator aggregator = new MessageAggregator(
-                Duration.ofMillis(150), 2000, message -> {
-            received.add(message);
-            latch.countDown();
-        })) {
-            aggregator.accept(new IncomingMessage("a1", 10000L, 20001L, 30001L, "normal", "第一人的问题", true, null));
-            aggregator.accept(new IncomingMessage("b1", 10000L, 20002L, 30001L, "normal", "第二人的问题", true, null));
-
-            assertThat(latch.await(2, TimeUnit.SECONDS)).isTrue();
-            assertThat(received).hasSize(2);
-            assertThat(received).extracting(IncomingMessage::text)
-                    .containsExactlyInAnyOrder("第一人的问题", "第二人的问题");
+                    .containsExactlyInAnyOrder("qq:private:2", "qq:private:3");
         }
     }
 
@@ -118,6 +98,6 @@ class MessageAggregatorTest {
     }
 
     private IncomingMessage message(String id, String text) {
-        return new IncomingMessage(id, 10000L, 20001L, 30001L, "normal", text, true, null);
+        return new IncomingMessage(id, 10000L, 20001L, "friend", text, null);
     }
 }

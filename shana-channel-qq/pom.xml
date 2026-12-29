@@ -12,7 +12,7 @@
 
     <artifactId>shana-channel-qq</artifactId>
     <name>shana-channel-qq</name>
-    <description>QQ 渠道：以 OneBot v11 协议对接 NapCat，把群聊/私聊消息接入问答链路</description>
+    <description>QQ 渠道：以 OneBot v11 协议对接 NapCat，把指定账号的好友私聊消息接入问答链路</description>
 
     <dependencies>
         <!-- 只需要 core 暴露的 ChatService 端口，不依赖 HTTP 层，也不依赖任何 QQ 私有协议库 -->

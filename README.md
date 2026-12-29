@@ -975,7 +975,7 @@ curl -N -X POST http://localhost:18080/api/v1/chat/stream \
 
 把 QQ 接进来不需要改动问答链路：渠道模块只依赖 `ChatService`，
 私聊复用上下文、长期记忆、RAG 和工具调用，使用 `qq:private:<QQ号>` 作为会话 ID。
-当前默认关闭 QQ 接入，启用前请设置 `SHANA_QQ_USERS` 限制可访问的账号。
+QQ 接入默认关闭。启用时必须配置 `SHANA_QQ_OWNER_ID`，填写你用来私聊机器人的 QQ 号。
 
 ```
 QQ 服务器 ──▶ NapCat（协议端，寄生官方 NTQQ）──▶ OneBot v11（WebSocket）
@@ -1017,7 +1017,7 @@ export SHANA_QQ_ENABLED=true
 export SHANA_QQ_WS_URL=ws://127.0.0.1:3001
 # 配置 NapCat 令牌和允许使用的个人账号
 export SHANA_QQ_ACCESS_TOKEN='<与 NapCat 配置一致的令牌>'
-export SHANA_QQ_USERS='<你的 QQ 号>'
+export SHANA_QQ_OWNER_ID='<你的 QQ 号>'
 ```
 
 对应 `application.yml` 的 `shana.qq.*`，关键几项：
@@ -1027,7 +1027,7 @@ export SHANA_QQ_USERS='<你的 QQ 号>'
 | `enabled` | false | 关闭时不起线程、不连网，日志干净 |
 | `ws-url` | `ws://127.0.0.1:3001` | 正向 WS 地址 |
 | `access-token` | 空 | 与 NapCat 网络配置一致 |
-| `user-whitelist` | 空 | 空表示不限制，请填写本人 QQ 号 |
+| `owner-id` | 空 | 启用时必填，只允许这个 QQ 号发起好友私聊 |
 | `debounce-window` | 900ms | 连续消息的聚合窗口 |
 | `reply-max-chars` | 1200 | 单条上限，超过分段 |
 | `heartbeat-interval` | 30s | 兼作断线探测，`0s` 关闭 |
@@ -1039,7 +1039,7 @@ export SHANA_QQ_USERS='<你的 QQ 号>'
 # 已连接 NapCat：ws://127.0.0.1:3001
 ```
 
-1. 用另一个号**私聊**机器人发「你好」；
+1. 用已配置的个人账号私聊机器人并发送「你好」。
 2. 发送「现在几点」检查时间工具调用。
 3. 连发三条短消息，应当合并成一次提问、只回一条。
 
@@ -1047,14 +1047,15 @@ export SHANA_QQ_USERS='<你的 QQ 号>'
 
 | 场景 | 默认行为 |
 | --- | --- |
-| 好友私聊 | 回复（私聊没有 @ 概念） |
-| 群临时会话 / 陌生人 | **不回复**（`private-sub-types` 只放行 `friend`） |
+| 指定账号的好友私聊 | 回复 |
+| 其他好友私聊 | 不回复 |
+| 群临时会话 / 陌生人 | 不回复 |
 | 群聊 | 不回复 |
 | 自己发出的消息（回显） | 不回复，否则会自己回自己 |
 | 纯图片 / 纯表情 | 不回复（正文为空） |
 | 重复推送的同一 `message_id` | 只处理一次（断线重连会重发） |
 
-私聊的准入只能靠「是不是好友」——没有 @ 可判断，所以 `private-sub-types` 这一项别随手放宽。
+旧版环境变量 `SHANA_QQ_USERS` 中的单个账号可以继续使用。原先配置了多个账号时，请改用 `SHANA_QQ_OWNER_ID` 指定一个账号。
 
 ### 5. 几个刻意的取舍
 
@@ -1340,5 +1341,5 @@ curl "http://localhost:18080/api/v1/knowledge/search?q=你的问题&topK=10"
    待补：流式过程中的空闲超时检测、多实例下的连接粘性与限流。
 9. ~~**QQ 渠道**：把私聊消息接进来，复用同一套问答链路~~
     ✅ 已完成（`shana-channel-qq`：NapCat 正向 WS + OneBot v11，准入策略、防抖聚合、分段发送，
-    默认关闭，`SHANA_QQ_ENABLED=true` 打开）；
+    默认关闭，启用时需配置个人 QQ 号）；
     待补：反向 WS（NapCat 在外网时）、图片/语音理解、好友申请自动处理、多渠道（飞书/企微）适配。

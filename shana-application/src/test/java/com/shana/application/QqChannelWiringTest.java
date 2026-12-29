@@ -1,5 +1,6 @@
 package com.shana.application;
 
+import com.shana.channel.qq.IncomingMessage;
 import com.shana.channel.qq.QqBotLifecycle;
 import com.shana.channel.qq.QqChatHandler;
 import com.shana.channel.qq.QqMessageSender;
@@ -25,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 @SpringBootTest(properties = {
         "shana.qq.enabled=true",
+        "shana.qq.owner-id=20001",
         "shana.qq.ws-url=ws://127.0.0.1:1",
         "shana.qq.heartbeat-interval=0s"
 })
@@ -52,10 +54,12 @@ class QqChannelWiringTest {
     }
 
     @Test
-    @DisplayName("NapCat 连不上时既有消息不会被当成可回复的输入")
+    @DisplayName("QQ 配置的账号决定好友私聊是否放行")
     void shouldStillApplyPolicyWithoutConnection() {
-        assertThat(policy.decide(new com.shana.channel.qq.IncomingMessage(
-                "1", 10000L, 20001L, 30001L, "normal", "没有 @ 的消息", false, null)).allowed())
+        assertThat(policy.decide(new IncomingMessage(
+                "1", 10000L, 20001L, "friend", "在吗", null)).allowed()).isTrue();
+        assertThat(policy.decide(new IncomingMessage(
+                "2", 10000L, 20002L, "friend", "在吗", null)).allowed())
                 .isFalse();
     }
 }

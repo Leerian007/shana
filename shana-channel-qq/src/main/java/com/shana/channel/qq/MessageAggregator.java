@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 /**
  * 把同一个人在同一个会话里连续发的几条消息拼成一条。
  *
- * <p>IM 里的打字习惯和输入框不一样：一句话往往被拆成"那个" / "刚才的报表" / "能再发一下吗"三条。
+ * <p>IM 里的打字习惯和输入框不一样：一句话往往被拆成"那个" / "刚才的链接" / "能再发一下吗"三条。
  * 每条都单独起一次模型调用，既贵又答非所问——模型看到"那个"完全不知道指什么。
  * 等待一个短窗口再合并，是这类接入里性价比最高的一处优化。
  *
@@ -57,9 +57,7 @@ public final class MessageAggregator implements AutoCloseable {
         if (closed) {
             return;
         }
-        // 桶按「会话 + 发送者」划分：群里两个人同时 @ 机器人时，各自的话不能拼成一句，
-        // 否则会被当成一个人在连着说，回答也会张冠李戴
-        String key = keyOf(message);
+        String key = message.conversationId();
         pendings.compute(key, (bucketKey, existing) -> {
             // 已经 flush 的桶不能复用：那批消息已经在处理了，新消息必须另起一轮
             Pending pending = existing == null || existing.fired ? new Pending(message) : existing;
@@ -67,10 +65,6 @@ public final class MessageAggregator implements AutoCloseable {
             pending.reschedule(bucketKey);
             return pending;
         });
-    }
-
-    private static String keyOf(IncomingMessage message) {
-        return message.conversationId() + "#" + message.senderId();
     }
 
     private void fire(String conversationId, Pending pending) {

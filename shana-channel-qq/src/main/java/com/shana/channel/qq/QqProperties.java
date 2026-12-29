@@ -3,7 +3,6 @@ package com.shana.channel.qq;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
-import java.util.List;
 
 /**
  * QQ 渠道配置。
@@ -25,12 +24,7 @@ import java.util.List;
  * @param debounceMaxChars      聚合后的正文上限，超出部分丢弃（防止刷屏把 prompt 撑爆）
  * @param replyMaxChars         单条 QQ 消息的字符上限，超过则分段发送
  * @param replyInterval         分段之间的间隔，发太快容易被风控
- * @param groupEnabled          是否响应群聊
- * @param requireAt             群聊是否必须 @ 机器人才响应
- * @param groupWhitelist        群白名单，空表示所有群
- * @param privateEnabled        是否响应私聊
- * @param privateSubTypes       允许的私聊子类型：friend（好友）/ group（群临时会话）/ other（陌生人）
- * @param userWhitelist         用户白名单，空表示所有用户
+ * @param ownerId               允许使用助手的个人 QQ 号
  * @param executorCoreSize      问答线程池核心线程数
  * @param executorMaxSize       最大线程数
  * @param executorQueueCapacity 等待队列长度
@@ -47,12 +41,7 @@ public record QqProperties(
         Integer debounceMaxChars,
         Integer replyMaxChars,
         Duration replyInterval,
-        Boolean groupEnabled,
-        Boolean requireAt,
-        List<String> groupWhitelist,
-        Boolean privateEnabled,
-        List<String> privateSubTypes,
-        List<String> userWhitelist,
+        Long ownerId,
         Integer executorCoreSize,
         Integer executorMaxSize,
         Integer executorQueueCapacity) {
@@ -95,31 +84,6 @@ public record QqProperties(
 
     public Duration replyIntervalOrDefault() {
         return replyInterval == null ? Duration.ofMillis(400) : replyInterval;
-    }
-
-    public boolean groupEnabledOrDefault() {
-        return groupEnabled == null || groupEnabled;
-    }
-
-    public boolean requireAtOrDefault() {
-        return requireAt == null || requireAt;
-    }
-
-    public List<String> groupWhitelistOrEmpty() {
-        return groupWhitelist == null ? List.of() : List.copyOf(groupWhitelist);
-    }
-
-    public boolean privateEnabledOrDefault() {
-        return privateEnabled == null || privateEnabled;
-    }
-
-    /** 默认只认好友私聊：群临时会话与陌生人是骚扰和风控的主要来源。 */
-    public List<String> privateSubTypesOrDefault() {
-        return privateSubTypes == null || privateSubTypes.isEmpty() ? List.of("friend") : List.copyOf(privateSubTypes);
-    }
-
-    public List<String> userWhitelistOrEmpty() {
-        return userWhitelist == null ? List.of() : List.copyOf(userWhitelist);
     }
 
     public int executorCoreSizeOrDefault() {

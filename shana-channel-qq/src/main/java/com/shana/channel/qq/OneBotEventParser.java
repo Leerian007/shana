@@ -1,38 +1,16 @@
 package com.shana.channel.qq;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * 把 OneBot v11 的事件 JSON 翻译成 {@link IncomingMessage}。
- *
- * <p>OneBot 的消息体有两种形态，取决于 NapCat 侧的 {@code message_format}：
- * <ul>
- *   <li><b>array</b>（推荐）：{@code [{"type":"at","data":{"qq":"123"}},{"type":"text",...}]}，
- *       结构清晰，@ 和引用都是独立段；</li>
- *   <li><b>string</b>：CQ 码字符串 {@code [CQ:at,qq=123] 你好}，解析全靠正则，转义一多就不可靠。</li>
- * </ul>
- * 两种都支持，是因为默认配置未必是 array；但线上建议在 NapCat 里显式设成 array。
- *
- * <p>本类只做"翻译"，不做"回不回"的判断——把 {@code self_id == sender_id} 这类规则也塞进来，
- * 会让"为什么这条被丢了"变得难以定位。判断统一在 {@link ReplyPolicy}。
- */
+/** 解析 OneBot v11 私聊事件，支持消息段数组和 CQ 码文本。 */
 public final class OneBotEventParser {
 
     /** CQ 码：{@code [CQ:at,qq=123]}，参数部分可省略。 */
     private static final Pattern CQ_CODE = Pattern.compile("\\[CQ:([a-zA-Z0-9_.-]+)((?:,[^\\]]*)?)]");
-
-    private final ObjectMapper objectMapper;
-
-    public OneBotEventParser(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
-    }
 
     public Optional<IncomingMessage> parse(JsonNode event) {
         if (event == null || !"message".equals(text(event, "post_type"))) {
@@ -40,8 +18,7 @@ public final class OneBotEventParser {
             return Optional.empty();
         }
 
-        String messageType = text(event, "message_type");
-        if (!"group".equals(messageType) && !"private".equals(messageType)) {
+        if (!"private".equals(text(event, "message_type"))) {
             return Optional.empty();
         }
 
@@ -51,13 +28,8 @@ public final class OneBotEventParser {
         }
 
         long senderId = event.path("sender").path("user_id").asLong(event.path("user_id").asLong(0));
-        Long groupId = null;
-        if ("group".equals(messageType)) {
-            long raw = event.path("group_id").asLong(0);
-            if (raw <= 0) {
-                return Optional.empty();
-            }
-            groupId = raw;
+        if (senderId <= 0) {
+            return Optional.empty();
         }
 
         String messageId = firstNonBlank(text(event, "message_id"), text(event, "message_seq"));
@@ -69,16 +41,13 @@ public final class OneBotEventParser {
                 messageId,
                 selfId,
                 senderId,
-                groupId,
                 text(event, "sub_type"),
                 body.text(),
-                body.mentionsSelf(selfId),
                 body.quotedMessageId()));
     }
 
     private Body parseArray(JsonNode segments) {
         StringBuilder text = new StringBuilder();
-        List<String> mentionTargets = new ArrayList<>();
         Long quoted = null;
 
         for (JsonNode segment : segments) {
@@ -86,23 +55,20 @@ public final class OneBotEventParser {
             JsonNode data = segment.path("data");
             switch (type) {
                 case "text" -> text.append(data.path("text").asText(""));
-                // qq 在不同实现里可能是字符串也可能是数字，asText 对两者都成立
-                case "at" -> mentionTargets.add(data.path("qq").asText(""));
                 case "reply" -> quoted = asLongOrNull(data.path("id").asText(null));
                 default -> {
                     // 图片、表情、语音等：不参与问答正文，但也不该让整条消息失败
                 }
             }
         }
-        return new Body(text.toString().strip(), mentionTargets, quoted);
+        return new Body(text.toString().strip(), quoted);
     }
 
     private Body parseCqString(String raw) {
         if (raw == null || raw.isBlank()) {
-            return new Body("", List.of(), null);
+            return new Body("", null);
         }
         StringBuilder text = new StringBuilder();
-        List<String> mentionTargets = new ArrayList<>();
         Long quoted = null;
         Matcher matcher = CQ_CODE.matcher(raw);
         int cursor = 0;
@@ -111,14 +77,12 @@ public final class OneBotEventParser {
             cursor = matcher.end();
             String type = matcher.group(1);
             String params = matcher.group(2);
-            if ("at".equals(type)) {
-                mentionTargets.add(param(params, "qq"));
-            } else if ("reply".equals(type)) {
+            if ("reply".equals(type)) {
                 quoted = asLongOrNull(param(params, "id"));
             }
         }
         text.append(raw.substring(cursor));
-        return new Body(unescape(text.toString()).strip(), mentionTargets, quoted);
+        return new Body(unescape(text.toString()).strip(), quoted);
     }
 
     private static String param(String params, String key) {
@@ -160,16 +124,6 @@ public final class OneBotEventParser {
         }
     }
 
-    /**
-     * 中间结果。{@code mentionTarget} 存的是 at 段的 qq，最后统一与 self_id 比对：
-     * 解析阶段拿不到 self_id 也没关系，只要把"at 了谁"原样留下即可。
-     */
-    private record Body(String text, List<String> mentionTargets, Long quotedMessageId) {
-
-        /** 一条消息可能同时 at 了多个人（包括 @全体成员），任意一个命中自己就算叫我。 */
-        boolean mentionsSelf(long selfId) {
-            String target = String.valueOf(selfId);
-            return mentionTargets.stream().anyMatch(target::equals);
-        }
+    private record Body(String text, Long quotedMessageId) {
     }
 }

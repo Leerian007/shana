@@ -17,8 +17,7 @@ import java.util.concurrent.CompletionException;
  * <ul>
  *   <li><b>消息段数组</b>而不是 CQ 码字符串。CQ 码里 {@code &}、{@code [} 都要转义，
  *       模型偶尔会吐出这些字符，一旦漏转义整条消息就废了；数组格式天生没有这个问题；</li>
- *   <li><b>第一条带 {@code reply} 段</b>。群里 @ 机器人之后，回复引用原消息能让上下文一目了然，
- *       也避免多个人同时提问时分不清在答谁；后续分段不再引用，否则每条都带引用条很吵；</li>
+ *   <li>第一段保留引用信息。</li>
  *   <li><b>段间 sleep</b>。一口气连发四五条，QQ 侧的风控会把它当成刷屏，
  *       表现是"发出去但对方收不到"，比直接失败更难排查。</li>
  * </ul>
@@ -70,14 +69,8 @@ public final class OneBotMessageSender implements QqMessageSender {
                 .putObject("data")
                 .put("text", chunk);
 
-        String action;
-        if (to.isGroup()) {
-            action = "send_group_msg";
-            params.put("group_id", to.groupId());
-        } else {
-            action = "send_private_msg";
-            params.put("user_id", to.senderId());
-        }
+        params.put("user_id", to.senderId());
+        String action = "send_private_msg";
 
         try {
             api.call(action, params).join();

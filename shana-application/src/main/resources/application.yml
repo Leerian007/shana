@@ -191,16 +191,8 @@ shana:
     # 单条回复的字符上限，超过则分段发送；段间留间隔，发太快会被风控
     reply-max-chars: ${SHANA_QQ_REPLY_MAX_CHARS:1200}
     reply-interval: ${SHANA_QQ_REPLY_INTERVAL:400ms}
-    group-enabled: false
-    # 群聊必须 @ 才回。关掉后群里任何一句话都会触发模型调用，人多的时候会烧钱
-    require-at: ${SHANA_QQ_REQUIRE_AT:true}
-    # 群白名单，逗号分隔的群号；留空表示所有群都响应
-    group-whitelist: ${SHANA_QQ_GROUPS:}
-    private-enabled: true
-    # 只认好友私聊；group=群临时会话、other=陌生人，加上它们等于对任何点开对话框的人开放
-    private-sub-types: friend
-    # 用户白名单，逗号分隔的 QQ 号；留空表示所有用户
-    user-whitelist: ${SHANA_QQ_USERS:}
+    # 仅允许此 QQ 账号通过好友私聊使用助手
+    owner-id: ${SHANA_QQ_OWNER_ID:${SHANA_QQ_USERS:}}
     executor-core-size: 2
     executor-max-size: 8
     executor-queue-capacity: 200

@@ -11,7 +11,7 @@ public interface QqMessageSender {
     /**
      * 回复一条消息。长文本会由实现自行分段，调用方不必关心条数。
      *
-     * @param to      被回复的消息，提供群号/用户号与引用目标
+     * @param to      被回复的消息，提供用户号与引用目标
      * @param content 回复正文，允许为空（实现应当跳过）
      */
     void reply(IncomingMessage to, String content);

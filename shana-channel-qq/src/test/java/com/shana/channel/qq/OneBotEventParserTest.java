@@ -13,45 +13,22 @@ import static org.assertj.core.api.Assertions.assertThat;
  * OneBot 事件解析测试。
  *
  * <p>直接用协议原文，不经过网络。这里覆盖的两类问题都很隐蔽：
- * array 与 CQ 码两种消息格式的差异，以及"@ 了谁"这种在多段消息里只看单个段就会判错的地方。
+ * 消息段数组和 CQ 码文本中的引用与正文。
  */
 class OneBotEventParserTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final OneBotEventParser parser = new OneBotEventParser(objectMapper);
+    private final OneBotEventParser parser = new OneBotEventParser();
 
     @Test
-    @DisplayName("群消息 @ 机器人：去掉 at 段，正文只留文本")
-    void shouldParseGroupMention() {
-        IncomingMessage message = parser.parse(json("""
+    @DisplayName("即使指定账号在群里 @ 机器人，群消息也不会被解析")
+    void shouldIgnoreGroupMention() {
+        assertThat(parser.parse(json("""
                 {"post_type":"message","message_type":"group","sub_type":"normal",
                  "self_id":10000,"user_id":20001,"group_id":30001,"message_id":9001,
                  "message":[{"type":"at","data":{"qq":"10000"}},
-                            {"type":"text","data":{"text":" 今天谁发言最多"}}]}
-                """)).orElseThrow();
-
-        assertThat(message.text()).isEqualTo("今天谁发言最多");
-        assertThat(message.mentionsSelf()).isTrue();
-        assertThat(message.groupId()).isEqualTo(30001L);
-        assertThat(message.senderId()).isEqualTo(20001L);
-        assertThat(message.messageId()).isEqualTo("9001");
-        assertThat(message.conversationId()).isEqualTo("qq:group:30001");
-        assertThat(message.isGroup()).isTrue();
-    }
-
-    @Test
-    @DisplayName("多条 at 段：只要有一个是自己就算叫我")
-    void shouldRecognizeMentionAmongSeveral() {
-        IncomingMessage message = parser.parse(json("""
-                {"post_type":"message","message_type":"group","sub_type":"normal",
-                 "self_id":10000,"user_id":20001,"group_id":30001,"message_id":9002,
-                 "message":[{"type":"at","data":{"qq":"all"}},
-                            {"type":"at","data":{"qq":10000}},
                             {"type":"text","data":{"text":"在吗"}}]}
-                """)).orElseThrow();
-
-        assertThat(message.mentionsSelf()).isTrue();
-        assertThat(message.text()).isEqualTo("在吗");
+                """))).isEmpty();
     }
 
     @Test
@@ -62,25 +39,21 @@ class OneBotEventParserTest {
                  "self_id":10000,"user_id":20001,"message_id":9003,"message":"在吗"}
                 """)).orElseThrow();
 
-        assertThat(message.isGroup()).isFalse();
-        assertThat(message.groupId()).isNull();
         assertThat(message.text()).isEqualTo("在吗");
-        assertThat(message.mentionsSelf()).isFalse();
         assertThat(message.subType()).isEqualTo("friend");
         assertThat(message.conversationId()).isEqualTo("qq:private:20001");
     }
 
     @Test
-    @DisplayName("CQ 码格式：解析出正文、@ 目标与引用 ID")
+    @DisplayName("CQ 码格式：保留正文和引用 ID")
     void shouldParseCqCodeString() {
         IncomingMessage message = parser.parse(json("""
-                {"post_type":"message","message_type":"group","sub_type":"normal",
-                 "self_id":10000,"user_id":20001,"group_id":30001,"message_id":9004,
+                {"post_type":"message","message_type":"private","sub_type":"friend",
+                 "self_id":10000,"user_id":20001,"message_id":9004,
                  "message":"[CQ:reply,id=8888][CQ:at,qq=10000] 帮我看下&#91;重点&#93;"}
                 """)).orElseThrow();
 
         assertThat(message.text()).isEqualTo("帮我看下[重点]");
-        assertThat(message.mentionsSelf()).isTrue();
         assertThat(message.quotedMessageId()).isEqualTo(8888L);
     }
 
@@ -88,8 +61,8 @@ class OneBotEventParserTest {
     @DisplayName("引用回复：reply 段的 id 被保留")
     void shouldCaptureQuotedMessageId() {
         IncomingMessage message = parser.parse(json("""
-                {"post_type":"message","message_type":"group","sub_type":"normal",
-                 "self_id":10000,"user_id":20001,"group_id":30001,"message_id":9005,
+                {"post_type":"message","message_type":"private","sub_type":"friend",
+                 "self_id":10000,"user_id":20001,"message_id":9005,
                  "message":[{"type":"reply","data":{"id":"7777"}},
                             {"type":"text","data":{"text":"继续"}}]}
                 """)).orElseThrow();
@@ -102,8 +75,8 @@ class OneBotEventParserTest {
     @DisplayName("纯图片消息：正文为空，交给策略层判定为不处理")
     void shouldReturnEmptyTextForImageOnly() {
         IncomingMessage message = parser.parse(json("""
-                {"post_type":"message","message_type":"group","sub_type":"normal",
-                 "self_id":10000,"user_id":20001,"group_id":30001,"message_id":9006,
+                {"post_type":"message","message_type":"private","sub_type":"friend",
+                 "self_id":10000,"user_id":20001,"message_id":9006,
                  "message":[{"type":"image","data":{"file":"a.jpg"}}]}
                 """)).orElseThrow();
 
@@ -126,8 +99,8 @@ class OneBotEventParserTest {
     @DisplayName("自己发出的消息回显（message_sent）不当作输入")
     void shouldIgnoreSelfEcho() {
         Optional<IncomingMessage> parsed = parser.parse(json("""
-                {"post_type":"message_sent","message_type":"group","sub_type":"normal",
-                 "self_id":10000,"user_id":10000,"group_id":30001,"message_id":9007,
+                {"post_type":"message_sent","message_type":"private","sub_type":"friend",
+                 "self_id":10000,"user_id":10000,"message_id":9007,
                  "message":[{"type":"text","data":{"text":"我是机器人"}}]}
                 """));
 

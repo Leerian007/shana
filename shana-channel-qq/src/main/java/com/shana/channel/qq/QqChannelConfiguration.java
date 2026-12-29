@@ -26,19 +26,13 @@ import java.util.concurrent.ThreadPoolExecutor;
 public class QqChannelConfiguration {
 
     @Bean
-    OneBotEventParser oneBotEventParser(ObjectMapper objectMapper) {
-        return new OneBotEventParser(objectMapper);
+    OneBotEventParser oneBotEventParser() {
+        return new OneBotEventParser();
     }
 
     @Bean
     ReplyPolicy replyPolicy(QqProperties properties) {
-        return new ReplyPolicy(
-                properties.groupEnabledOrDefault(),
-                properties.requireAtOrDefault(),
-                properties.groupWhitelistOrEmpty(),
-                properties.privateEnabledOrDefault(),
-                properties.privateSubTypesOrDefault(),
-                properties.userWhitelistOrEmpty());
+        return new ReplyPolicy(properties.ownerId());
     }
 
     @Bean
@@ -54,7 +48,7 @@ public class QqChannelConfiguration {
         executor.setMaxPoolSize(properties.executorMaxSizeOrDefault());
         executor.setQueueCapacity(properties.executorQueueCapacityOrDefault());
         executor.setThreadNamePrefix("shana-qq-");
-        // 队列满就拒绝：群消息可以丢（用户会再问一次），无限堆积只会让所有人一起等
+        // 队列满就拒绝：避免请求无限堆积
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(false);
         executor.initialize();
