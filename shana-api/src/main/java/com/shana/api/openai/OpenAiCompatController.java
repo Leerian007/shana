@@ -1,5 +1,6 @@
 package com.shana.api.openai;
 
+import com.shana.api.identity.HttpOwnerIdentity;
 import com.shana.api.openai.OpenAiChatDtos.ChatCompletionRequest;
 import com.shana.api.openai.OpenAiChatDtos.ChatCompletionResponse;
 import com.shana.api.openai.OpenAiChatDtos.Choice;
@@ -13,6 +14,9 @@ import com.shana.api.stream.ClientGoneException;
 import com.shana.common.exception.BusinessException;
 import com.shana.core.chat.ChatReply;
 import com.shana.core.chat.ChatService;
+import com.shana.core.conversation.ConversationService;
+import com.shana.core.conversation.ConversationSession;
+import com.shana.core.identity.PersonalPrincipal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -59,15 +63,20 @@ public class OpenAiCompatController {
     private static final int MAX_ID_LENGTH = 64;
 
     private final ChatService chatService;
+    private final ConversationService conversations;
+    private final HttpOwnerIdentity identity;
     private final ThreadPoolTaskExecutor chatStreamExecutor;
     private final OpenAiCompatProperties properties;
     private final long streamTimeoutMs;
 
-    public OpenAiCompatController(ChatService chatService,
+    public OpenAiCompatController(ChatService chatService, ConversationService conversations,
+                                  HttpOwnerIdentity identity,
                                   @Qualifier("chatStreamExecutor") ThreadPoolTaskExecutor chatStreamExecutor,
                                   OpenAiCompatProperties properties,
                                   @Value("${shana.stream.timeout-ms:180000}") long streamTimeoutMs) {
         this.chatService = chatService;
+        this.conversations = conversations;
+        this.identity = identity;
         this.chatStreamExecutor = chatStreamExecutor;
         this.properties = properties;
         this.streamTimeoutMs = streamTimeoutMs;
@@ -76,10 +85,7 @@ public class OpenAiCompatController {
     @GetMapping("/models")
     public ResponseEntity<?> listModels(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        ResponseEntity<ErrorResponse> authError = checkAuth(authorization);
-        if (authError != null) {
-            return authError;
-        }
+        identity.openAi(authorization, properties.apiKey());
         String modelId = properties.modelIdOrDefault();
         return ResponseEntity.ok(new ModelListResponse("list",
                 List.of(new ModelItem(modelId, "model", "shana"))));
@@ -89,13 +95,9 @@ public class OpenAiCompatController {
     public Object chatCompletions(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestHeader(value = "X-Shana-Conversation-Id", required = false) String headerConversationId,
-            @RequestHeader(value = "X-Shana-Sender-Id", required = false) String headerSenderId,
             @RequestHeader(value = "X-Shana-Tts-Sanitize", required = false) String headerTtsSanitize,
             @RequestBody(required = false) ChatCompletionRequest request) {
-        ResponseEntity<ErrorResponse> authError = checkAuth(authorization);
-        if (authError != null) {
-            return authError;
-        }
+        PersonalPrincipal principal = identity.openAi(authorization, properties.apiKey());
         if (request == null) {
             return ResponseEntity.badRequest().body(
                     ErrorResponse.of("请求体不能为空", "invalid_request_error", "empty_body"));
@@ -108,7 +110,7 @@ public class OpenAiCompatController {
         }
 
         String conversationId = resolveConversationId(headerConversationId, request.user());
-        String senderId = resolveSenderId(headerSenderId, request.user());
+        ConversationSession session = conversations.open(principal, conversationId);
         String modelId = request.model() != null && !request.model().isBlank()
                 ? request.model().strip()
                 : properties.modelIdOrDefault();
@@ -116,10 +118,10 @@ public class OpenAiCompatController {
         long created = Instant.now().getEpochSecond();
 
         if (Boolean.TRUE.equals(request.stream())) {
-            return handleStream(conversationId, senderId, userMessage, completionId, created, modelId);
+            return handleStream(session, userMessage, completionId, created, modelId);
         }
 
-        ChatReply reply = chatService.reply(conversationId, senderId, userMessage);
+        ChatReply reply = chatService.reply(session, userMessage);
         String content = shouldSanitizeTts(headerTtsSanitize)
                 ? TtsTextSanitizer.sanitize(reply.content(), properties.ttsMaxCharsOrDefault())
                 : reply.content();
@@ -129,7 +131,7 @@ public class OpenAiCompatController {
         Usage usage = new Usage(promptTokens, completionTokens, promptTokens + completionTokens);
 
         return ResponseEntity.ok()
-                .header("X-Shana-Conversation-Id", conversationId)
+                .header("X-Shana-Conversation-Id", session.externalId())
                 .body(new ChatCompletionResponse(
                         completionId,
                         "chat.completion",
@@ -145,12 +147,16 @@ public class OpenAiCompatController {
         if (status == null) {
             status = HttpStatus.INTERNAL_SERVER_ERROR;
         }
+        if (status == HttpStatus.UNAUTHORIZED) {
+            return ResponseEntity.status(status)
+                    .body(ErrorResponse.of(ex.getMessage(), "authentication_error", "invalid_api_key"));
+        }
         String type = status.is4xxClientError() ? "invalid_request_error" : "server_error";
         return ResponseEntity.status(status)
                 .body(ErrorResponse.of(ex.getMessage(), type, String.valueOf(ex.getErrorCode().code())));
     }
 
-    private ResponseEntity<SseEmitter> handleStream(String conversationId, String senderId, String userMessage,
+    private ResponseEntity<SseEmitter> handleStream(ConversationSession session, String userMessage,
                                                     String completionId, long created, String modelId) {
         SseEmitter emitter = new SseEmitter(streamTimeoutMs);
         OpenAiSseStreamHandler handler = new OpenAiSseStreamHandler(emitter, completionId, created, modelId);
@@ -161,7 +167,7 @@ public class OpenAiCompatController {
         handler.start();
 
         try {
-            chatStreamExecutor.execute(() -> produceStream(conversationId, senderId, userMessage, handler));
+            chatStreamExecutor.execute(() -> produceStream(session, userMessage, handler));
         } catch (RejectedExecutionException ex) {
             handler.markClosed();
             throw new BusinessException(com.shana.common.api.ErrorCode.SERVICE_UNAVAILABLE,
@@ -169,53 +175,26 @@ public class OpenAiCompatController {
         }
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, SSE_MEDIA_TYPE)
-                .header("X-Shana-Conversation-Id", conversationId)
+                .header("X-Shana-Conversation-Id", session.externalId())
                 .body(emitter);
     }
 
-    private void produceStream(String conversationId, String senderId, String userMessage,
+    private void produceStream(ConversationSession session, String userMessage,
                                OpenAiSseStreamHandler handler) {
         try {
-            chatService.replyStream(conversationId, senderId, userMessage, handler);
+            chatService.replyStream(session, userMessage, handler);
         } catch (ClientGoneException ex) {
-            log.debug("OpenAI 流式客户端已断开: conversationId={}", conversationId);
+            log.debug("OpenAI 流式客户端已断开: conversationId={}", session.externalId());
             handler.abortQuietly();
         } catch (RuntimeException ex) {
             if (ex instanceof BusinessException business) {
                 log.warn("OpenAI 流式问答失败: conversationId={}, message={}",
-                        conversationId, business.getMessage());
+                        session.externalId(), business.getMessage());
             } else {
-                log.error("OpenAI 流式问答异常: conversationId={}", conversationId, ex);
+                log.error("OpenAI 流式问答异常: conversationId={}", session.externalId(), ex);
             }
             handler.fail(ex);
         }
-    }
-
-    private ResponseEntity<ErrorResponse> checkAuth(String authorization) {
-        String configuredKey = properties.apiKey();
-        if (configuredKey == null || configuredKey.isBlank()) {
-            return null;
-        }
-        String expected = configuredKey.strip();
-        String provided = extractBearerToken(authorization);
-        if (provided == null || !MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                provided.getBytes(StandardCharsets.UTF_8))) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(ErrorResponse.of("无效的 API Key", "authentication_error", "invalid_api_key"));
-        }
-        return null;
-    }
-
-    private static String extractBearerToken(String authorization) {
-        if (authorization == null) {
-            return null;
-        }
-        String trimmed = authorization.strip();
-        if (trimmed.length() > 7 && trimmed.regionMatches(true, 0, "Bearer ", 0, 7)) {
-            return trimmed.substring(7).strip();
-        }
-        return null;
     }
 
     private static String extractLatestUserMessage(List<MessageInput> messages) {
@@ -236,11 +215,6 @@ public class OpenAiCompatController {
 
     private String resolveConversationId(String headerConversationId, String requestUser) {
         String raw = firstNonBlank(headerConversationId, requestUser, properties.defaultConversationIdOrDefault());
-        return boundLength(raw);
-    }
-
-    private static String resolveSenderId(String headerSenderId, String requestUser) {
-        String raw = firstNonBlank(headerSenderId, requestUser, "xiaoai");
         return boundLength(raw);
     }
 

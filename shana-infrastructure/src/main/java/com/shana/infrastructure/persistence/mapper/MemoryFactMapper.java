@@ -21,8 +21,9 @@ public interface MemoryFactMapper extends BaseMapper<MemoryFactEntity> {
      * @return 1 表示写入，0 表示已存在
      */
     @Insert("""
-            INSERT INTO memory_fact (conversation_id, kind, subject, content, source_message_id)
-            VALUES (#{conversationId}, #{kind}, #{subject}, #{content}, #{sourceMessageId})
+            INSERT INTO memory_fact (conversation_id, kind, subject, content, source_message_id, user_id)
+            SELECT id, #{kind}, #{subject}, #{content}, #{sourceMessageId}, user_id
+              FROM conversation WHERE id = #{conversationId}
             ON CONFLICT ON CONSTRAINT uq_memory_fact DO NOTHING
             """)
     int insertIgnoreDuplicate(@Param("conversationId") String conversationId,

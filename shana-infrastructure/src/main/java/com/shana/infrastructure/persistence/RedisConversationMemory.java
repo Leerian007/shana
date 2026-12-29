@@ -33,7 +33,7 @@ import java.util.Objects;
 public class RedisConversationMemory implements ConversationMemory {
 
     /** key 前缀，避免和同一个 Redis 里的其它业务数据混在一起 */
-    private static final String KEY_PREFIX = "shana:chat:";
+    private static final String KEY_PREFIX = "shana:personal-chat:";
 
     private final StringRedisTemplate redisTemplate;
     private final ChatMessageCodec codec;

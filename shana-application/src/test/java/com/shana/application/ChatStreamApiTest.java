@@ -4,6 +4,8 @@ import com.shana.common.exception.BusinessException;
 import com.shana.common.api.ErrorCode;
 import com.shana.core.chat.ChatReply;
 import com.shana.core.chat.ChatService;
+import com.shana.core.conversation.ConversationService;
+import com.shana.core.identity.PersonalPrincipal;
 import com.shana.core.chat.ChatStreamHandler;
 import com.shana.model.TokenUsage;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +28,6 @@ import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
@@ -50,6 +51,9 @@ class ChatStreamApiTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private ConversationService conversations;
+
     @MockitoBean
     private ChatService chatService;
 
@@ -57,15 +61,15 @@ class ChatStreamApiTest {
     @DisplayName("POST /api/v1/chat/stream 以 SSE 逐段推送，并以 done 收尾")
     void shouldStreamEvents() throws Exception {
         willAnswer(invocation -> {
-            ChatStreamHandler handler = invocation.getArgument(3);
+            ChatStreamHandler handler = invocation.getArgument(2);
             handler.onRoundStart(1);
             handler.onDelta("你");
             handler.onDelta("好");
             handler.onComplete(new ChatReply("personal-1", "你好", new TokenUsage(3, 2), List.of()));
             return null;
-        }).given(chatService).replyStream(eq("personal-1"), nullable(String.class), eq("你好"), any());
+        }).given(chatService).replyStream(eq(conversations.open(PersonalPrincipal.web(), "personal-1")), eq("你好"), any());
 
-        MvcResult result = mockMvc.perform(post("/api/v1/chat/stream")
+        MvcResult result = mockMvc.perform(post("/api/v1/chat/stream").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .content("""
@@ -100,7 +104,7 @@ class ChatStreamApiTest {
     @DisplayName("第二轮开始发 reset，让客户端丢掉过渡语")
     void shouldSendResetOnSecondRound() throws Exception {
         willAnswer(invocation -> {
-            ChatStreamHandler handler = invocation.getArgument(3);
+            ChatStreamHandler handler = invocation.getArgument(2);
             handler.onRoundStart(1);
             handler.onDelta("我查一下");
             handler.onTool("current_time");
@@ -109,9 +113,9 @@ class ChatStreamApiTest {
             handler.onComplete(new ChatReply("personal-1", "12:00", TokenUsage.unknown(),
                     List.of("current_time")));
             return null;
-        }).given(chatService).replyStream(anyString(), nullable(String.class), anyString(), any());
+        }).given(chatService).replyStream(any(), anyString(), any());
 
-        MvcResult result = mockMvc.perform(post("/api/v1/chat/stream")
+        MvcResult result = mockMvc.perform(post("/api/v1/chat/stream").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"conversationId":"personal-1","message":"现在几点"}
@@ -135,9 +139,9 @@ class ChatStreamApiTest {
     @DisplayName("生成中途失败：以 error 事件收尾，HTTP 仍是 200")
     void shouldSendErrorEvent() throws Exception {
         willThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "模型服务返回错误状态 401"))
-                .given(chatService).replyStream(anyString(), nullable(String.class), anyString(), any());
+                .given(chatService).replyStream(any(), anyString(), any());
 
-        MvcResult result = mockMvc.perform(post("/api/v1/chat/stream")
+        MvcResult result = mockMvc.perform(post("/api/v1/chat/stream").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"conversationId":"personal-1","message":"你好"}
@@ -162,7 +166,7 @@ class ChatStreamApiTest {
     @Test
     @DisplayName("参数校验失败发生在推事件之前，仍然返回统一 JSON 结构")
     void shouldRejectInvalidRequestBeforeStreaming() throws Exception {
-        mockMvc.perform(post("/api/v1/chat/stream")
+        mockMvc.perform(post("/api/v1/chat/stream").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"conversationId":"personal-1","message":""}

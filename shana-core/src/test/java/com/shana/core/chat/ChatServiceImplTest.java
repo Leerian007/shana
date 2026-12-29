@@ -7,6 +7,8 @@ import com.shana.agent.tool.ToolContext;
 import com.shana.agent.tool.ToolRegistry;
 import com.shana.common.api.ErrorCode;
 import com.shana.common.exception.BusinessException;
+import com.shana.core.conversation.ConversationSession;
+import com.shana.core.identity.PersonalPrincipal;
 import com.shana.core.memory.ConversationSummarizer;
 import com.shana.memory.ConversationMemory;
 import com.shana.memory.FactKind;
@@ -51,7 +53,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * 编排逻辑测试：记忆和模型都用 Mockito 替身，不碰真实存储、不发网络请求。
@@ -60,7 +61,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
  */
 class ChatServiceImplTest {
 
-    private static final String CONVERSATION_ID = "personal-1";
+    private static final String CONVERSATION_ID = "session:internal-1";
+    private static final ConversationSession SESSION =
+            new ConversationSession(PersonalPrincipal.web(), "personal-1", CONVERSATION_ID);
 
     private ConversationMemory memory;
     private LlmClient llmClient;
@@ -80,28 +83,16 @@ class ChatServiceImplTest {
     }
 
     @Test
-    @DisplayName("普通和流式请求都不能读写历史群会话")
-    void shouldBlockRetiredGroupSessionsBeforeMemoryAccess() {
-        for (String id : List.of("qq:group:12345", "group-alpha")) {
-            assertThatThrownBy(() -> chatService.reply(id, "user", "hello"))
-                    .isInstanceOf(BusinessException.class).hasMessageContaining("群聊会话已停用");
-            assertThatThrownBy(() -> chatService.replyStream(id, "user", "hello", mock(ChatStreamHandler.class)))
-                    .isInstanceOf(BusinessException.class).hasMessageContaining("群聊会话已停用");
-        }
-        verifyNoInteractions(memory, llmClient);
-    }
-
-    @Test
     @DisplayName("发送者标识随消息写入上下文")
     void shouldPersistSenderIdWithUserMessage() {
         given(memory.history(CONVERSATION_ID)).willReturn(List.of());
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("收到", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "u-1001", "你好");
+        chatService.reply(SESSION, "你好");
 
         // 落库侧带上了发送者
-        verify(memory).append(CONVERSATION_ID, ChatMessage.user("u-1001", "你好"));
+        verify(memory).append(CONVERSATION_ID, ChatMessage.user("web-owner", "你好"));
         // 助手回复没有发送者概念
         verify(memory).append(CONVERSATION_ID, ChatMessage.assistant("收到"));
     }
@@ -123,7 +114,7 @@ class ChatServiceImplTest {
         List<String> deltas = new ArrayList<>();
         ChatReply[] completed = new ChatReply[1];
 
-        chatService.replyStream(CONVERSATION_ID, "u-1001", "你好", new ChatStreamHandler() {
+        chatService.replyStream(SESSION, "你好", new ChatStreamHandler() {
             @Override
             public void onDelta(String text) {
                 deltas.add(text);
@@ -139,7 +130,7 @@ class ChatServiceImplTest {
 
         assertThat(deltas).containsExactly("你", "好");
         assertThat(completed[0].content()).isEqualTo("你好");
-        verify(memory).append(CONVERSATION_ID, ChatMessage.user("u-1001", "你好"));
+        verify(memory).append(CONVERSATION_ID, ChatMessage.user("web-owner", "你好"));
     }
 
     @Test
@@ -152,7 +143,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("第二句的回复", LlmProvider.OPENAI_COMPATIBLE, "test-model", new TokenUsage(10, 20)));
 
-        ChatReply reply = chatService.reply(CONVERSATION_ID, "第二句");
+        ChatReply reply = chatService.reply(SESSION, "第二句");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
@@ -168,7 +159,7 @@ class ChatServiceImplTest {
         assertThat(captor.getValue().model()).isNull();
         assertThat(captor.getValue().temperature()).isNull();
 
-        assertThat(reply.conversationId()).isEqualTo(CONVERSATION_ID);
+        assertThat(reply.conversationId()).isEqualTo(SESSION.externalId());
         assertThat(reply.content()).isEqualTo("第二句的回复");
         assertThat(reply.usage()).isEqualTo(new TokenUsage(10, 20));
     }
@@ -180,10 +171,10 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好呀", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "你好");
+        chatService.reply(SESSION, "你好");
 
         InOrder inOrder = inOrder(memory, llmClient);
-        inOrder.verify(memory).append(CONVERSATION_ID, ChatMessage.user("你好"));
+        inOrder.verify(memory).append(CONVERSATION_ID, ChatMessage.user("web-owner", "你好"));
         inOrder.verify(memory).history(CONVERSATION_ID);
         inOrder.verify(llmClient).chat(any());
         inOrder.verify(memory).append(CONVERSATION_ID, ChatMessage.assistant("你好呀"));
@@ -196,7 +187,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好呀", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "你好");
+        chatService.reply(SESSION, "你好");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
@@ -210,7 +201,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any()))
                 .willThrow(new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "上游挂了"));
 
-        assertThatThrownBy(() -> chatService.reply(CONVERSATION_ID, "你好"))
+        assertThatThrownBy(() -> chatService.reply(SESSION, "你好"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("上游挂了");
 
@@ -233,7 +224,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("可以用 RocksDB", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "那 checkpoint 呢");
+        chatService.reply(SESSION, "那 checkpoint 呢");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
@@ -258,7 +249,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "你好");
+        chatService.reply(SESSION, "你好");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
@@ -276,7 +267,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "你好");
+        chatService.reply(SESSION, "你好");
 
         verify(summarizer).summarizeAsync(CONVERSATION_ID);
     }
@@ -293,7 +284,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        ChatReply reply = chatService.reply(CONVERSATION_ID, "你好");
+        ChatReply reply = chatService.reply(SESSION, "你好");
 
         assertThat(reply.content()).isEqualTo("你好");
     }
@@ -311,7 +302,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("先配 state backend", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "checkpoint 怎么配");
+        chatService.reply(SESSION, "checkpoint 怎么配");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
@@ -336,7 +327,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "你好");
+        chatService.reply(SESSION, "你好");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
@@ -356,7 +347,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        ChatReply reply = chatService.reply(CONVERSATION_ID, "你好");
+        ChatReply reply = chatService.reply(SESSION, "你好");
 
         assertThat(reply.content()).isEqualTo("你好");
     }
@@ -372,7 +363,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "你好");
+        chatService.reply(SESSION, "你好");
 
         verify(knowledgeBase, never()).search(anyString(), anyInt());
     }
@@ -392,7 +383,7 @@ class ChatServiceImplTest {
                 .willReturn(new ChatResponse("现在是 12:00", LlmProvider.OPENAI_COMPATIBLE,
                         "test-model", new TokenUsage(20, 5)));
 
-        ChatReply reply = chatService.reply(CONVERSATION_ID, "u-1001", "现在几点");
+        ChatReply reply = chatService.reply(SESSION, "现在几点");
 
         assertThat(reply.content()).isEqualTo("现在是 12:00");
         assertThat(reply.toolsUsed()).containsExactly("current_time");
@@ -410,7 +401,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("你好", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "你好");
+        chatService.reply(SESSION, "你好");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
@@ -426,7 +417,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("嗯", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        custom.reply(CONVERSATION_ID, "u-1001", "你好");
+        custom.reply(SESSION, "你好");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());
@@ -443,7 +434,7 @@ class ChatServiceImplTest {
         given(llmClient.chat(any())).willReturn(
                 new ChatResponse("嗯", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
-        chatService.reply(CONVERSATION_ID, "u-1001", "你好");
+        chatService.reply(SESSION, "你好");
 
         ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
         verify(llmClient).chat(captor.capture());

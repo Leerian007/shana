@@ -5,9 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shana.core.chat.ChatReply;
 import com.shana.core.chat.ChatService;
 import com.shana.core.chat.ChatStreamHandler;
+import com.shana.core.conversation.ConversationRegistry;
+import com.shana.core.conversation.ConversationService;
+import com.shana.core.conversation.ConversationSession;
 import com.shana.model.TokenUsage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
 import java.time.Duration;
 import java.util.List;
@@ -129,7 +133,8 @@ class QqChatHandlerTest {
     private QqChatHandler handler() {
         OneBotEventParser parser = new OneBotEventParser();
         ReplyPolicy policy = new ReplyPolicy(SENDER);
-        return new QqChatHandler(parser, policy, chatService, sender, directExecutor,
+        var conversations = new ConversationService(new DefaultListableBeanFactory().getBeanProvider(ConversationRegistry.class));
+        return new QqChatHandler(parser, policy, chatService, conversations, sender, directExecutor,
                 Duration.ofMillis(150), 2000);
     }
 
@@ -151,16 +156,16 @@ class QqChatHandlerTest {
         private RuntimeException failure;
 
         @Override
-        public ChatReply reply(String conversationId, String senderId, String message) {
+        public ChatReply reply(ConversationSession session, String message) {
             if (failure != null) {
                 throw failure;
             }
-            calls.add(new String[]{conversationId, senderId, message});
-            return new ChatReply(conversationId, "答：" + message, TokenUsage.unknown());
+            calls.add(new String[]{session.externalId(), session.principal().externalId(), message});
+            return new ChatReply(session.externalId(), "答：" + message, TokenUsage.unknown());
         }
 
         @Override
-        public void replyStream(String conversationId, String senderId, String message, ChatStreamHandler handler) {
+        public void replyStream(ConversationSession session, String message, ChatStreamHandler handler) {
             throw new UnsupportedOperationException("QQ 渠道不走流式");
         }
     }

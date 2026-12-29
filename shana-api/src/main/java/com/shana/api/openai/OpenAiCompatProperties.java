@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 让外部设备（例如小米小爱音箱）可以直接复用 Shana 的记忆、RAG 与工具能力。
  *
  * @param enabled               是否开启 {@code /v1/chat/completions} 与 {@code /v1/models}
- * @param apiKey                可选的 Bearer 鉴权密钥；留空时不校验 Authorization 头（适合内网调试）
+ * @param apiKey                渠道专用 Bearer 密钥，留空时使用个人 HTTP 密钥
  * @param defaultConversationId 请求未携带会话标识时使用的默认 {@code conversationId}
  * @param modelId               对外暴露与回显的模型 ID
  * @param ttsSanitize           是否对非流式回复做语音播报（TTS）清洗：去 Markdown、网址与表情

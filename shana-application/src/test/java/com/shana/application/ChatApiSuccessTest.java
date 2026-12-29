@@ -2,6 +2,8 @@ package com.shana.application;
 
 import com.shana.core.chat.ChatReply;
 import com.shana.core.chat.ChatService;
+import com.shana.core.conversation.ConversationService;
+import com.shana.core.identity.PersonalPrincipal;
 import com.shana.model.TokenUsage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,17 +36,20 @@ class ChatApiSuccessTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private ConversationService conversations;
+
     @MockitoBean
     private ChatService chatService;
 
     @Test
     @DisplayName("POST /api/v1/chat 返回统一结构与 token 用量")
     void shouldReturnUnifiedChatResponse() throws Exception {
-        given(chatService.reply("personal-1", "u-1001", "你好"))
+        given(chatService.reply(conversations.open(PersonalPrincipal.web(), "personal-1"), "你好"))
                 .willReturn(new ChatReply("personal-1", "我是 Shana", new TokenUsage(5, 9),
                         List.of("current_time")));
 
-        mockMvc.perform(post("/api/v1/chat")
+        mockMvc.perform(post("/api/v1/chat").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"conversationId":"personal-1","senderId":"u-1001","message":"你好"}
@@ -63,10 +68,10 @@ class ChatApiSuccessTest {
     @Test
     @DisplayName("不传 senderId 时照常回复：该字段只用于留存，不能阻塞主链路")
     void shouldWorkWithoutSenderId() throws Exception {
-        given(chatService.reply("personal-2", null, "在吗"))
+        given(chatService.reply(conversations.open(PersonalPrincipal.web(), "personal-2"), "在吗"))
                 .willReturn(new ChatReply("personal-2", "在", TokenUsage.unknown()));
 
-        mockMvc.perform(post("/api/v1/chat")
+        mockMvc.perform(post("/api/v1/chat").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"conversationId":"personal-2","message":"在吗"}
@@ -78,7 +83,7 @@ class ChatApiSuccessTest {
     @Test
     @DisplayName("缺少 conversationId 时返回 400")
     void shouldRejectMissingConversationId() throws Exception {
-        mockMvc.perform(post("/api/v1/chat")
+        mockMvc.perform(post("/api/v1/chat").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"message":"你好"}

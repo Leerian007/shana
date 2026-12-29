@@ -12,6 +12,10 @@ public enum ErrorCode {
     /** 请求参数校验失败 */
     BAD_REQUEST(400, "请求参数不合法"),
 
+    UNAUTHORIZED(401, "身份验证失败"),
+
+    FORBIDDEN(403, "无权访问"),
+
     /** 请求的资源不存在 */
     NOT_FOUND(404, "请求的资源不存在"),
 

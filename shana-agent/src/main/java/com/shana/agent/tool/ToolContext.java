@@ -11,9 +11,14 @@ package com.shana.agent.tool;
  * <p>同理，未来接入成员体系后，"当前发言人"也应该从这里拿，而不是让模型自己声明身份。
  *
  * @param conversationId 当前会话ID，由调用方决定，不可为空
- * @param senderId       当前发言人标识，允许为空（未采集发送者时）
+ * @param senderId       已认证的渠道身份
+ * @param userId         Shana 内部用户 ID，可为空
  */
-public record ToolContext(String conversationId, String senderId) {
+public record ToolContext(String conversationId, String senderId, Long userId) {
+
+    public ToolContext(String conversationId, String senderId) {
+        this(conversationId, senderId, null);
+    }
 
     public ToolContext {
         if (conversationId == null || conversationId.isBlank()) {

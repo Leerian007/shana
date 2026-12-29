@@ -110,6 +110,9 @@ shana:
       trigger-messages: ${SHANA_MEMORY_SUMMARY_TRIGGER:20}
       # 单次喂给模型的原文上限，超出的部分下一轮继续消化（摘要游标会推进）
       batch-size: ${SHANA_MEMORY_SUMMARY_BATCH:50}
+  identity:
+    # REST、SSE 和知识库的个人 Bearer 密钥。OpenAI 兼容入口可以单独覆盖。
+    api-key: ${SHANA_OWNER_API_KEY:}
   archive:
     # 原始消息归档。选用 JDBC 对话窗口时需要开启。
     enabled: ${SHANA_ARCHIVE_ENABLED:true}

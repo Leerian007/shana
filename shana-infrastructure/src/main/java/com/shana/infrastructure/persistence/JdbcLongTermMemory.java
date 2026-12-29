@@ -2,6 +2,7 @@ package com.shana.infrastructure.persistence;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.shana.core.identity.PersonalPrincipal;
 import com.shana.infrastructure.persistence.entity.ConversationSummaryEntity;
 import com.shana.infrastructure.persistence.entity.MemoryFactEntity;
 import com.shana.infrastructure.persistence.mapper.ConversationSummaryMapper;
@@ -34,7 +35,10 @@ public class JdbcLongTermMemory implements LongTermMemory {
 
     @Override
     public MemorySnapshot load(String conversationId, int maxFacts) {
-        ConversationSummaryEntity summary = summaryMapper.selectById(conversationId);
+        ConversationSummaryEntity summary = summaryMapper.selectOne(
+                Wrappers.<ConversationSummaryEntity>lambdaQuery()
+                        .eq(ConversationSummaryEntity::getConversationId, conversationId)
+                        .eq(ConversationSummaryEntity::getUserId, PersonalPrincipal.OWNER_ID));
         // maxFacts <= 0 表示"只要摘要和游标"，摘要流程用得到，没必要多查一次事实表
         List<MemoryFact> facts = maxFacts > 0 ? loadFacts(conversationId, maxFacts) : List.of();
 
@@ -77,6 +81,7 @@ public class JdbcLongTermMemory implements LongTermMemory {
         List<MemoryFactEntity> rows = factMapper.selectPage(page,
                         Wrappers.<MemoryFactEntity>lambdaQuery()
                                 .eq(MemoryFactEntity::getConversationId, conversationId)
+                                .eq(MemoryFactEntity::getUserId, PersonalPrincipal.OWNER_ID)
                                 .orderByDesc(MemoryFactEntity::getId))
                 .getRecords();
 

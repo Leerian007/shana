@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size;
  * <p>只做"能不能收"的校验（非空、长度），业务规则不在 DTO 里判断。
  *
  * @param conversationId 会话 ID
- * @param senderId       发送者标识，可选。随消息保存。
+ * @param senderId       旧客户端兼容字段，身份使用服务端验证结果。
  * @param message        用户消息正文
  */
 public record ChatRequestDTO(

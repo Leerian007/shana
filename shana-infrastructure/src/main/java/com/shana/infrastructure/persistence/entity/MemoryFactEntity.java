@@ -19,6 +19,8 @@ public class MemoryFactEntity {
 
     private String conversationId;
 
+    private Long userId;
+
     /** PERSON / PREFERENCE / DECISION / FACT */
     private String kind;
 

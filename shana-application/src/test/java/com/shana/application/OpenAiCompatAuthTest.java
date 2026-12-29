@@ -2,6 +2,8 @@ package com.shana.application;
 
 import com.shana.core.chat.ChatReply;
 import com.shana.core.chat.ChatService;
+import com.shana.core.conversation.ConversationService;
+import com.shana.core.identity.PersonalPrincipal;
 import com.shana.model.TokenUsage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,9 @@ class OpenAiCompatAuthTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private ConversationService conversations;
+
     @MockitoBean
     private ChatService chatService;
 
@@ -53,7 +58,7 @@ class OpenAiCompatAuthTest {
     @Test
     @DisplayName("携带正确 Bearer token 时正常响应")
     void shouldAcceptValidBearerToken() throws Exception {
-        given(chatService.reply("xiaoai:default", "xiaoai", "你好"))
+        given(chatService.reply(conversations.open(PersonalPrincipal.openAi(), "xiaoai:default"), "你好"))
                 .willReturn(new ChatReply("xiaoai:default", "在呢", TokenUsage.unknown()));
 
         mockMvc.perform(post("/v1/chat/completions")

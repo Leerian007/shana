@@ -19,6 +19,8 @@ public class ConversationSummaryEntity {
     @TableId(type = IdType.INPUT)
     private String conversationId;
 
+    private Long userId;
+
     private String summary;
 
     /** 已消化到的最大消息 ID，同时充当摘要游标与乐观锁版本 */

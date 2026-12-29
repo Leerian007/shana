@@ -2,6 +2,8 @@ package com.shana.application;
 
 import com.shana.core.chat.ChatReply;
 import com.shana.core.chat.ChatService;
+import com.shana.core.conversation.ConversationService;
+import com.shana.core.identity.PersonalPrincipal;
 import com.shana.model.LlmClientRegistry;
 import com.shana.model.LlmProvider;
 import com.shana.model.adapter.OpenAiCompatibleProperties;
@@ -42,6 +44,9 @@ class LiveChatSmokeTest {
     private ChatService chatService;
 
     @Autowired
+    private ConversationService conversations;
+
+    @Autowired
     private LlmClientRegistry llmClientRegistry;
 
     @Autowired
@@ -66,11 +71,11 @@ class LiveChatSmokeTest {
         // 用随机会话 ID，避免历史数据干扰；也能验证上下文按会话隔离
         String conversationId = "smoke-" + UUID.randomUUID();
 
-        ChatReply first = chatService.reply(conversationId, "记住这个词：紫罗兰。只回复“收到”。");
+        ChatReply first = chatService.reply(conversations.open(PersonalPrincipal.web(), conversationId), "记住这个词：紫罗兰。只回复“收到”。");
         log.info("第一轮 → content={} | promptTokens={} completionTokens={}",
                 (Object) first.content(), (Object) first.usage().promptTokens(), (Object) first.usage().completionTokens());
 
-        ChatReply second = chatService.reply(conversationId, "我刚才让你记住的词是什么？只回答那个词。");
+        ChatReply second = chatService.reply(conversations.open(PersonalPrincipal.web(), conversationId), "我刚才让你记住的词是什么？只回答那个词。");
         log.info("第二轮 → content={} | promptTokens={} completionTokens={}",
                 (Object) second.content(), (Object) second.usage().promptTokens(), (Object) second.usage().completionTokens());
 

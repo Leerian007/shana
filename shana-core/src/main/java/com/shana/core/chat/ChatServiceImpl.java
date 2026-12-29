@@ -5,8 +5,7 @@ import com.shana.agent.AgentListener;
 import com.shana.agent.AgentRequest;
 import com.shana.agent.AgentResult;
 import com.shana.agent.tool.ToolContext;
-import com.shana.common.api.ErrorCode;
-import com.shana.common.exception.BusinessException;
+import com.shana.core.conversation.ConversationSession;
 import com.shana.core.memory.ConversationSummarizer;
 import com.shana.core.memory.MemoryPromptRenderer;
 import com.shana.memory.ConversationMemory;
@@ -90,10 +89,10 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
-    public ChatReply reply(String conversationId, String senderId, String message) {
-        AgentResult result = agent.run(new AgentRequest(provider, prepare(conversationId, senderId, message),
-                new ToolContext(conversationId, senderId)));
-        return finish(conversationId, result);
+    public ChatReply reply(ConversationSession session, String message) {
+        AgentResult result = agent.run(new AgentRequest(provider, prepare(session, message),
+                new ToolContext(session.storageId(), session.principal().externalId(), session.principal().userId())));
+        return finish(session, result);
     }
 
     /**
@@ -104,12 +103,12 @@ public class ChatServiceImpl implements ChatService {
      * 两条路径共享代码，才不会有"非流式好好的，一开流式就记不住"这种问题。
      */
     @Override
-    public void replyStream(String conversationId, String senderId, String message, ChatStreamHandler handler) {
+    public void replyStream(ConversationSession session, String message, ChatStreamHandler handler) {
         AgentResult result = agent.run(
-                new AgentRequest(provider, prepare(conversationId, senderId, message),
-                        new ToolContext(conversationId, senderId)),
+                new AgentRequest(provider, prepare(session, message),
+                        new ToolContext(session.storageId(), session.principal().externalId(), session.principal().userId())),
                 bridge(handler));
-        handler.onComplete(finish(conversationId, result));
+        handler.onComplete(finish(session, result));
     }
 
     /**
@@ -118,13 +117,9 @@ public class ChatServiceImpl implements ChatService {
      * <p>先写消息再拼 prompt：即使本次调用失败，用户说过的话也留在上下文里，下一轮仍能接上；
      * 同时历史里已经包含刚写入的这条（时间正序），不需要再单独追加。
      */
-    private List<ChatMessage> prepare(String conversationId, String senderId, String message) {
-        // 旧 OneBot 群号和早期 REST 群会话都使用全局 ID，禁止复用其历史、摘要及事实。
-        if (conversationId.startsWith("qq:group:") || conversationId.startsWith("group-")) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "群聊会话已停用，请使用个人会话 ID");
-        }
-        // senderId 随消息落库，同时也传给工具上下文——工具可以据此判断"谁在问"
-        conversationMemory.append(conversationId, ChatMessage.user(senderId, message));
+    private List<ChatMessage> prepare(ConversationSession session, String message) {
+        String conversationId = session.storageId();
+        conversationMemory.append(conversationId, ChatMessage.user(session.principal().externalId(), message));
 
         List<ChatMessage> history = conversationMemory.history(conversationId);
         List<ChatMessage> messages = new ArrayList<>(history.size() + 3);
@@ -141,7 +136,8 @@ public class ChatServiceImpl implements ChatService {
      * <p>只回写最终回复。工具调用的中间消息不落库：tool 消息必须紧跟它对应的 tool_calls 消息，
      * 而对话记忆按条读取、窗口还会截断，单独存下来只会在下次请求时被上游拒绝。
      */
-    private ChatReply finish(String conversationId, AgentResult result) {
+    private ChatReply finish(ConversationSession session, AgentResult result) {
+        String conversationId = session.storageId();
         if (!result.toolsUsed().isEmpty()) {
             log.info("本次回答调用了工具: conversationId={}, tools={}, rounds={}",
                     conversationId, result.toolsUsed(), result.rounds());
@@ -153,7 +149,7 @@ public class ChatServiceImpl implements ChatService {
         // 这里不阻塞、不抛异常——记忆更新失败不能影响用户拿到回复
         triggerSummarize(conversationId);
 
-        return new ChatReply(conversationId, result.content(), result.usage(), result.toolsUsed());
+        return new ChatReply(session.externalId(), result.content(), result.usage(), result.toolsUsed());
     }
 
     /** 把 Agent 的回调转成用例层面的回调，两边接口分开演进，互不牵连。 */

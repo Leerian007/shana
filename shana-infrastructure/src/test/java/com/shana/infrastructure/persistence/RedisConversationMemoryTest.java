@@ -30,7 +30,7 @@ import static org.mockito.Mockito.verify;
  */
 class RedisConversationMemoryTest {
 
-    private static final String KEY = "shana:chat:group-1";
+    private static final String KEY = "shana:personal-chat:group-1";
     private static final Duration TTL = Duration.ofHours(24);
 
     private StringRedisTemplate redisTemplate;

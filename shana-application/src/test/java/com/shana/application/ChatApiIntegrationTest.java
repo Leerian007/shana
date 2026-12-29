@@ -31,7 +31,7 @@ class ChatApiIntegrationTest {
     @Test
     @DisplayName("没有可用模型适配器时返回 503 统一结构")
     void shouldReturnServiceUnavailableWithoutAdapter() throws Exception {
-        mockMvc.perform(post("/api/v1/chat")
+        mockMvc.perform(post("/api/v1/chat").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"conversationId":"personal-1","message":"你好"}
@@ -45,7 +45,7 @@ class ChatApiIntegrationTest {
     @Test
     @DisplayName("message 为空时返回 400 且提示字段名")
     void shouldRejectBlankMessage() throws Exception {
-        mockMvc.perform(post("/api/v1/chat")
+        mockMvc.perform(post("/api/v1/chat").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"conversationId":"personal-1","message":"  "}
@@ -58,11 +58,32 @@ class ChatApiIntegrationTest {
     @Test
     @DisplayName("历史群会话 ID 在读取记忆之前返回 400")
     void shouldRejectLegacyConversation() throws Exception {
-        mockMvc.perform(post("/api/v1/chat")
+        mockMvc.perform(post("/api/v1/chat").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"conversationId":"qq:group:123","message":"你好"}
                                 """))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shouldRejectUnauthenticatedChatAndStream() throws Exception {
+        for (String endpoint : new String[]{"/api/v1/chat", "/api/v1/chat/stream"}) {
+            mockMvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).content("""
+                            {"conversationId":"personal-1","senderId":"web-owner","message":"你好"}
+                            """))
+                    .andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
+    void shouldRejectQqSessionBeforeStartingAnHttpStream() throws Exception {
+        mockMvc.perform(post("/api/v1/chat/stream")
+                        .header("Authorization", "Bearer owner-test-fixture")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"conversationId":"qq:private:20001","message":"你好"}
+                                """))
+                .andExpect(status().isForbidden());
     }
 }

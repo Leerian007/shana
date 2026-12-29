@@ -2,6 +2,7 @@ package com.shana.channel.qq;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shana.core.chat.ChatService;
+import com.shana.core.conversation.ConversationService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -75,10 +76,11 @@ public class QqChannelConfiguration {
     QqChatHandler qqChatHandler(OneBotEventParser parser,
                                 ReplyPolicy policy,
                                 ChatService chatService,
+                                ConversationService conversations,
                                 QqMessageSender sender,
                                 @Qualifier("qqExecutor") Executor qqExecutor,
                                 QqProperties properties) {
-        return new QqChatHandler(parser, policy, chatService, sender, qqExecutor,
+        return new QqChatHandler(parser, policy, chatService, conversations, sender, qqExecutor,
                 properties.debounceWindowOrDefault(), properties.debounceMaxCharsOrDefault());
     }
 

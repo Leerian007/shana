@@ -15,13 +15,13 @@ public interface ConversationSummaryMapper extends BaseMapper<ConversationSummar
 
     /** 首次写入。允许从旧记录的零游标推进。 */
     @Insert("""
-            INSERT INTO conversation_summary (conversation_id, summary, covered_message_id)
-            VALUES (#{conversationId}, #{summary}, #{coveredMessageId})
+            INSERT INTO conversation_summary (conversation_id, summary, covered_message_id, user_id)
+            SELECT id, #{summary}, #{coveredMessageId}, user_id FROM conversation WHERE id = #{conversationId}
             ON CONFLICT (conversation_id) DO UPDATE
                SET summary = EXCLUDED.summary,
                    covered_message_id = EXCLUDED.covered_message_id,
                    updated_at = now()
-             WHERE conversation_summary.covered_message_id = 0
+             WHERE conversation_summary.covered_message_id = 0 AND conversation_summary.user_id = EXCLUDED.user_id
             """)
     int upsertInitialSummary(@Param("conversationId") String conversationId,
                              @Param("summary") String summary,
@@ -34,6 +34,7 @@ public interface ConversationSummaryMapper extends BaseMapper<ConversationSummar
                    covered_message_id = #{coveredMessageId},
                    updated_at = now()
              WHERE conversation_id = #{conversationId}
+               AND user_id IS NOT NULL
                AND covered_message_id = #{expectedCoveredMessageId}
             """)
     int advanceSummary(@Param("conversationId") String conversationId,

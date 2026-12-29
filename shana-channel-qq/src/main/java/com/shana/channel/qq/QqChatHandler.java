@@ -3,6 +3,8 @@ package com.shana.channel.qq;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.shana.core.chat.ChatReply;
 import com.shana.core.chat.ChatService;
+import com.shana.core.conversation.ConversationService;
+import com.shana.core.identity.PersonalPrincipal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,12 +39,14 @@ public final class QqChatHandler implements AutoCloseable {
     private final RecentMessages recentMessages = new RecentMessages();
     private final MessageAggregator aggregator;
     private final ChatService chatService;
+    private final ConversationService conversations;
     private final QqMessageSender sender;
     private final Executor executor;
 
     public QqChatHandler(OneBotEventParser parser,
                          ReplyPolicy policy,
                          ChatService chatService,
+                         ConversationService conversations,
                          QqMessageSender sender,
                          Executor executor,
                          Duration debounceWindow,
@@ -50,6 +54,7 @@ public final class QqChatHandler implements AutoCloseable {
         this.parser = parser;
         this.policy = policy;
         this.chatService = chatService;
+        this.conversations = conversations;
         this.sender = sender;
         this.executor = executor;
         this.aggregator = new MessageAggregator(debounceWindow, debounceMaxChars, this::handle);
@@ -83,8 +88,8 @@ public final class QqChatHandler implements AutoCloseable {
     private void answer(IncomingMessage message) {
         long startedAt = System.nanoTime();
         try {
-            ChatReply reply = chatService.reply(message.conversationId(),
-                    String.valueOf(message.senderId()), message.text());
+            var session = conversations.open(PersonalPrincipal.qq(message.senderId()), message.conversationId());
+            ChatReply reply = chatService.reply(session, message.text());
             sender.reply(message, reply.content());
             log.info("QQ 问答完成 conversation={} tools={} 耗时={}ms",
                     message.conversationId(), reply.toolsUsed(),

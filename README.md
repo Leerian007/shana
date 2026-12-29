@@ -216,7 +216,7 @@ mvn test
 
 ### 2. 配置模型密钥（可选）
 
-没有 key 时应用照常启动，只是 `/api/v1/chat` 返回 `503`。要用真实模型，二选一：
+模型密钥为空时，应用仍可启动。通过个人接口认证的问答请求会收到 503。真实模型密钥可通过环境变量或本地配置文件提供。
 
 ```bash
 # 方式一：环境变量（推荐，CI/生产都用这个）
@@ -637,17 +637,17 @@ POST /api/v1/chat
 
 ```bash
 # 上传文档
-curl -X POST http://localhost:18080/api/v1/knowledge/documents \
+curl -X POST -H "Authorization: Bearer $SHANA_OWNER_API_KEY" http://localhost:18080/api/v1/knowledge/documents \
   -H "Content-Type: application/json" \
   -d '{"title":"Flink 运维手册","source":"docs/flink.md","content":"checkpoint 需要先配置 state backend……"}'
 # → {"code":200,"data":{"documentId":1,"chunkCount":7,"duplicate":false}}
 
 # 单独验证召回（不经过模型）
-curl "http://localhost:18080/api/v1/knowledge/search?q=checkpoint%20怎么配&topK=4"
+curl -H "Authorization: Bearer $SHANA_OWNER_API_KEY" "http://localhost:18080/api/v1/knowledge/search?q=checkpoint%20怎么配&topK=4"
 # → [{"documentId":1,"documentTitle":"Flink 运维手册","content":"...","score":0.83}]
 
 # 删除文档（片段靠外键级联删除）
-curl -X DELETE http://localhost:18080/api/v1/knowledge/documents/1
+curl -X DELETE -H "Authorization: Bearer $SHANA_OWNER_API_KEY" http://localhost:18080/api/v1/knowledge/documents/1
 ```
 
 `/search` 的存在是为了可观测：没有它，RAG 出问题时只能靠看模型回答猜
@@ -828,7 +828,7 @@ gitignore，个人设定不进仓库。
 
 ```bash
 # 问一个必须查数据的问题
-curl -X POST http://localhost:18080/api/v1/chat -H "Content-Type: application/json" \
+curl -X POST -H "Authorization: Bearer $SHANA_OWNER_API_KEY" http://localhost:18080/api/v1/chat -H "Content-Type: application/json" \
   -d '{"conversationId":"personal-1","senderId":"u-1001","message":"现在几点？"}'
 ```
 
@@ -901,7 +901,7 @@ while (true) {
 命令行验证：
 
 ```bash
-curl -N -X POST http://localhost:18080/api/v1/chat/stream \
+curl -N -X POST -H "Authorization: Bearer $SHANA_OWNER_API_KEY" http://localhost:18080/api/v1/chat/stream \
   -H "Content-Type: application/json" \
   -d '{"conversationId":"g1","senderId":"u1","message":"用三句话介绍你自己"}'
 ```
@@ -961,7 +961,7 @@ shana:
 
 ```bash
 # 观察事件到达时间：首帧明显早于 done，才说明是真的流式
-curl -N -X POST http://localhost:18080/api/v1/chat/stream \
+curl -N -X POST -H "Authorization: Bearer $SHANA_OWNER_API_KEY" http://localhost:18080/api/v1/chat/stream \
   -H "Content-Type: application/json" \
   -d '{"conversationId":"g1","message":"用大约 300 字解释向量检索"}'
 ```
@@ -1118,6 +1118,7 @@ SHANA_LLM_API_KEY SHANA_LLM_BASE_URL SHANA_LLM_MODEL
 SHANA_EMBEDDING_API_KEY SHANA_EMBEDDING_BASE_URL SHANA_EMBEDDING_MODEL SHANA_EMBEDDING_DIM
 SHANA_MEMORY_STORE SHANA_MEMORY_TTL SHANA_ARCHIVE_ENABLED SHANA_LONG_TERM_MEMORY_ENABLED
 SHANA_RAG_ENABLED SHANA_RAG_STORE SHANA_RAG_CHAT_INJECTION_ENABLED SHANA_RAG_TOP_K SHANA_RAG_MIN_SCORE
+SHANA_OWNER_API_KEY SHANA_OPENAI_COMPAT_API_KEY
 SERVER_PORT
 ```
 
@@ -1128,6 +1129,18 @@ SERVER_PORT
 
 ---
 
+## 个人身份与会话
+
+为 REST、SSE 和知识库配置 `SHANA_OWNER_API_KEY`，请求时通过 `Authorization: Bearer <个人密钥>` 发送。OpenAI 兼容接口默认使用该密钥，也可以设置 `SHANA_OPENAI_COMPAT_API_KEY` 为语音桥接客户端分配专用密钥。QQ 继续由 `SHANA_QQ_OWNER_ID` 指定可使用账号。
+
+三种渠道都映射到内部用户 1。外部会话号只在当前渠道内有效，数据库按照渠道和外部会话号查找已登记的内部会话。同一个会话通过 REST 和 SSE 共享近期对话。跨会话的长期记忆召回留待后续实现。OpenAI 请求中的 `user` 字段仍可作为会话号的缺省来源，请求体和发送者请求头均不参与身份认证。
+
+### 升级旧数据
+
+Flyway V6–V8 会创建用户、渠道身份和会话登记表，并在摘要与事实表增加归属字段。V1–V5 无需修改。旧会话没有可信的渠道信息，升级时保留原文和记忆，等待核验归属。即使继续使用相同的外部会话号，新会话也不会读入旧群聊或归属不明的记录。
+
+经逐一核验确属本人后，可由数据库管理员先为旧内部 ID 补一条 `conversation` 映射，再将对应 `conversation_summary` 和 `memory_fact` 的 `user_id` 更新为 1。映射需使用正确的渠道（`WEB`、`OPENAI` 或 `QQ`），并选择尚未在该渠道登记的外部会话号。若原会话号已被新对话占用，请为旧数据另选会话号。已知群会话保持隔离。
+
 ## 接口约定
 
 ### 问答接口
@@ -1135,7 +1148,7 @@ SERVER_PORT
 `POST /api/v1/chat`：向指定会话发送一条用户消息，返回助手回复。
 
 ```bash
-curl -X POST http://localhost:18080/api/v1/chat \
+curl -X POST -H "Authorization: Bearer $SHANA_OWNER_API_KEY" http://localhost:18080/api/v1/chat \
   -H "Content-Type: application/json" \
   -d '{"conversationId":"personal-1","senderId":"u-1001","message":"你好"}'
 ```
@@ -1161,12 +1174,12 @@ curl -X POST http://localhost:18080/api/v1/chat \
 | 入参 | 校验 | 说明 |
 | --- | --- | --- |
 | `conversationId` | 非空、≤64 | 会话维度，用于隔离上下文 |
-| `senderId` | 可选、≤64 | 发送者标识。**不参与生成回复**，只随消息落库 |
+| `senderId` | 可选、≤64 | 兼容旧客户端的字段，服务端以渠道认证结果为准 |
 | `message` | 非空、≤2000 | 用户消息正文 |
 
-> `senderId` 保存到 `chat_message.sender_id`，不会作为模型消息正文发送。
+原始消息里的发送者字段由可信渠道身份生成。
 
-失败场景：参数不合法返回 `400`；没有可用模型适配器（未配置 api-key）或上游调用失败返回 `503`。
+参数不合法返回 400，身份验证失败返回 401，会话渠道不匹配返回 403。没有可用模型适配器时返回 503。
 两种失败都使用统一响应结构，`data` 为 `null`。
 
 ### 统一响应
@@ -1310,7 +1323,7 @@ FLYWAY_ENABLED=false mvn -pl shana-application spring-boot:run
 先去掉阈值直接看分布：
 
 ```bash
-curl "http://localhost:18080/api/v1/knowledge/search?q=你的问题&topK=10"
+curl -H "Authorization: Bearer $SHANA_OWNER_API_KEY" "http://localhost:18080/api/v1/knowledge/search?q=你的问题&topK=10"
 ```
 
 如果 `score` 普遍低于 0.35，说明阈值偏高，调 `SHANA_RAG_MIN_SCORE`；

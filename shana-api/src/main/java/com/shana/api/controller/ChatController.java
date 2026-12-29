@@ -1,6 +1,7 @@
 package com.shana.api.controller;
 
 import com.shana.api.dto.ChatRequestDTO;
+import com.shana.api.identity.HttpOwnerIdentity;
 import com.shana.api.stream.ClientGoneException;
 import com.shana.api.stream.SseChatStreamHandler;
 import com.shana.api.vo.ChatReplyVO;
@@ -8,14 +9,18 @@ import com.shana.common.api.ErrorCode;
 import com.shana.common.api.Result;
 import com.shana.common.exception.BusinessException;
 import com.shana.core.chat.ChatService;
+import com.shana.core.conversation.ConversationService;
+import com.shana.core.conversation.ConversationSession;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -48,22 +53,27 @@ public class ChatController {
     static final String SSE_MEDIA_TYPE = "text/event-stream;charset=UTF-8";
 
     private final ChatService chatService;
+    private final ConversationService conversations;
+    private final HttpOwnerIdentity identity;
     private final ThreadPoolTaskExecutor chatStreamExecutor;
     private final long streamTimeoutMs;
 
-    public ChatController(ChatService chatService,
+    public ChatController(ChatService chatService, ConversationService conversations, HttpOwnerIdentity identity,
                           @Qualifier("chatStreamExecutor") ThreadPoolTaskExecutor chatStreamExecutor,
                           @Value("${shana.stream.timeout-ms:180000}") long streamTimeoutMs) {
         this.chatService = chatService;
+        this.conversations = conversations;
+        this.identity = identity;
         this.chatStreamExecutor = chatStreamExecutor;
         this.streamTimeoutMs = streamTimeoutMs;
     }
 
     @PostMapping
-    public Result<ChatReplyVO> chat(@Valid @RequestBody ChatRequestDTO request) {
-        // senderId 只透传落库，不参与回复生成
-        return Result.success(ChatReplyVO.from(
-                chatService.reply(request.conversationId(), request.senderId(), request.message())));
+    public Result<ChatReplyVO> chat(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @Valid @RequestBody ChatRequestDTO request) {
+        ConversationSession session = conversations.open(identity.web(authorization), request.conversationId());
+        return Result.success(ChatReplyVO.from(chatService.reply(session, request.message())));
     }
 
     /**
@@ -77,7 +87,10 @@ public class ChatController {
      * 那时响应头还没提交，用 HTTP 状态码表达最清楚。一旦开始推事件，错误就只能走 {@code error} 事件。
      */
     @PostMapping(value = "/stream", produces = ChatController.SSE_MEDIA_TYPE)
-    public SseEmitter stream(@Valid @RequestBody ChatRequestDTO request) {
+    public SseEmitter stream(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @Valid @RequestBody ChatRequestDTO request) {
+        ConversationSession session = conversations.open(identity.web(authorization), request.conversationId());
         SseEmitter emitter = new SseEmitter(streamTimeoutMs);
         SseChatStreamHandler handler = new SseChatStreamHandler(emitter);
 
@@ -87,10 +100,10 @@ public class ChatController {
 
         // 先发 meta 再提交任务：emitter 会把初始化前的事件缓存住，返回时一并刷出。
         // 顺序反过来的话，工作线程可能抢在前面推出 delta，客户端就会先看到正文、后看到会话号
-        handler.start(request.conversationId());
+        handler.start(session.externalId());
 
         try {
-            chatStreamExecutor.execute(() -> produce(request, handler));
+            chatStreamExecutor.execute(() -> produce(session, request.message(), handler));
         } catch (RejectedExecutionException ex) {
             // 线程池已满：这时还没有任何事件真正写出去，用 HTTP 503 表达比推一个 error 事件更准确
             handler.markClosed();
@@ -100,20 +113,20 @@ public class ChatController {
     }
 
     /** 在独立线程上跑完整生成过程，并把异常翻译成 {@code error} 事件。 */
-    private void produce(ChatRequestDTO request, SseChatStreamHandler handler) {
+    private void produce(ConversationSession session, String message, SseChatStreamHandler handler) {
         try {
-            chatService.replyStream(request.conversationId(), request.senderId(), request.message(), handler);
+            chatService.replyStream(session, message, handler);
         } catch (ClientGoneException ex) {
             // 客户端断开不是错误，只是没人听了：不再生成，也不制造日志噪音
-            log.debug("客户端已断开，停止生成: conversationId={}", request.conversationId());
+            log.debug("客户端已断开，停止生成: conversationId={}", session.externalId());
             // 主动结束异步上下文，避免容器稍后按"错误"再派发一次、撞上全局异常处理器
             handler.abortQuietly();
         } catch (RuntimeException ex) {
             if (ex instanceof BusinessException business) {
                 log.warn("流式问答失败: conversationId={}, message={}",
-                        request.conversationId(), business.getMessage());
+                        session.externalId(), business.getMessage());
             } else {
-                log.error("流式问答异常: conversationId={}", request.conversationId(), ex);
+                log.error("流式问答异常: conversationId={}", session.externalId(), ex);
             }
             handler.fail(ex);
         }

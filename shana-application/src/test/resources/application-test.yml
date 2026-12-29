@@ -10,6 +10,8 @@ spring:
   # 数据源自动配置仍然存在，但没有任何代码在测试里真正取连接
 
 shana:
+  identity:
+    api-key: owner-test-fixture
   memory:
     # 切回进程内实现，避免测试依赖数据库
     store: memory
@@ -20,7 +22,7 @@ shana:
   rag:
     enabled: false
   openai-compat:
-    # 测试环境默认不校验 Bearer key（相关鉴权测试通过 @TestPropertySource 显式开启）
+    # 留空时使用测试环境的个人 Bearer 密钥
     api-key: ""
 
 management:

@@ -49,7 +49,7 @@ class KnowledgeApiTest {
         given(knowledgeBase.ingest(any(IngestCommand.class)))
                 .willReturn(new IngestResult(1L, 7, false));
 
-        mockMvc.perform(post("/api/v1/knowledge/documents")
+        mockMvc.perform(post("/api/v1/knowledge/documents").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title":"Flink 运维手册","source":"docs/flink.md","content":"checkpoint 需要先配置 state backend"}
@@ -67,7 +67,7 @@ class KnowledgeApiTest {
         given(knowledgeBase.ingest(any(IngestCommand.class)))
                 .willReturn(new IngestResult(3L, 0, true));
 
-        mockMvc.perform(post("/api/v1/knowledge/documents")
+        mockMvc.perform(post("/api/v1/knowledge/documents").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title":"同一份资料","content":"内容"}
@@ -80,7 +80,7 @@ class KnowledgeApiTest {
     @Test
     @DisplayName("正文为空时返回 400，不进入业务层")
     void shouldRejectBlankContent() throws Exception {
-        mockMvc.perform(post("/api/v1/knowledge/documents")
+        mockMvc.perform(post("/api/v1/knowledge/documents").header("Authorization", "Bearer owner-test-fixture")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title":"标题","content":"  "}
@@ -95,7 +95,7 @@ class KnowledgeApiTest {
         given(knowledgeBase.search("checkpoint 怎么配", 0)).willReturn(List.of(
                 new RetrievedChunk(11L, 1L, "Flink 运维手册", "checkpoint 依赖 state backend", 0.83)));
 
-        mockMvc.perform(get("/api/v1/knowledge/search").param("q", "checkpoint 怎么配"))
+        mockMvc.perform(get("/api/v1/knowledge/search").header("Authorization", "Bearer owner-test-fixture").param("q", "checkpoint 怎么配"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].documentId").value(1))
                 .andExpect(jsonPath("$.data[0].documentTitle").value("Flink 运维手册"))
@@ -105,7 +105,7 @@ class KnowledgeApiTest {
     @Test
     @DisplayName("缺少查询词时返回 400")
     void shouldRejectSearchWithoutQuery() throws Exception {
-        mockMvc.perform(get("/api/v1/knowledge/search"))
+        mockMvc.perform(get("/api/v1/knowledge/search").header("Authorization", "Bearer owner-test-fixture"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -114,7 +114,7 @@ class KnowledgeApiTest {
     void shouldReturnNotFoundWhenDeleting() throws Exception {
         given(knowledgeBase.delete(99L)).willReturn(false);
 
-        mockMvc.perform(delete("/api/v1/knowledge/documents/99"))
+        mockMvc.perform(delete("/api/v1/knowledge/documents/99").header("Authorization", "Bearer owner-test-fixture"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404));
     }
@@ -124,9 +124,15 @@ class KnowledgeApiTest {
     void shouldReturnEmptyArray() throws Exception {
         given(knowledgeBase.search(anyString(), anyInt())).willReturn(List.of());
 
-        mockMvc.perform(get("/api/v1/knowledge/search").param("q", "无关问题"))
+        mockMvc.perform(get("/api/v1/knowledge/search").header("Authorization", "Bearer owner-test-fixture").param("q", "无关问题"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data").isArray())
                 .andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    void shouldRequireOwnerBeforeSearchingKnowledge() throws Exception {
+        mockMvc.perform(get("/api/v1/knowledge/search").param("q", "测试"))
+                .andExpect(status().isUnauthorized());
     }
 }
