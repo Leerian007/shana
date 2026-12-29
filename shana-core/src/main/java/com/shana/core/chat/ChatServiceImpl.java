@@ -34,8 +34,8 @@ import java.util.List;
  * <p>"模型怎么调、要不要调工具"交给 {@link Agent}，本类只负责"这一轮该让它看到什么"。
  * 两条职责分开后，工具循环从单轮加到多轮，这里一行没动。
  *
- * <p>长期记忆、摘要生成、知识库检索都是<b>可选依赖</b>：Redis 模式、内存模式、没配嵌入模型时
- * 它们不存在，链路照常工作，只是少了对应的能力。用 {@link ObjectProvider} 而不是必填构造参数，
+ * <p>长期记忆、摘要生成、知识库检索都是<b>可选依赖</b>：对应能力未启用时
+ * 仍可正常对话。用 {@link ObjectProvider} 而不是必填构造参数，
  * 就是为了让"没有这项能力"是一种正常状态，而不是启动失败。
  */
 @Service
@@ -77,7 +77,7 @@ public class ChatServiceImpl implements ChatService {
                            ObjectProvider<ConversationSummarizer> summarizer,
                            ObjectProvider<KnowledgeBase> knowledgeBase,
                            @Value("${shana.llm.provider:OPENAI_COMPATIBLE}") LlmProvider provider,
-                           @Value("${shana.rag.enabled:true}") boolean ragEnabled,
+                           @Value("${shana.rag.chat-injection-enabled:true}") boolean ragEnabled,
                            PersonaResolver personaResolver) {
         this.conversationMemory = conversationMemory;
         this.agent = agent;

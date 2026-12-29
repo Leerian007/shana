@@ -1,9 +1,6 @@
 package com.shana.memory;
 
 import com.shana.model.ChatMessage;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -24,14 +21,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * 只有显式配置 {@code shana.memory.store=memory} 时才会启用本类——
  * 单元测试、离线演示、以及数据库暂时不可用时用得上。
  */
-@Component
-@ConditionalOnProperty(prefix = "shana.memory", name = "store", havingValue = "memory")
 public class InMemoryConversationMemory implements ConversationMemory {
 
     private final Map<String, Deque<ChatMessage>> conversations = new ConcurrentHashMap<>();
     private final int maxMessages;
 
-    public InMemoryConversationMemory(@Value("${shana.memory.max-messages:20}") int maxMessages) {
+    public InMemoryConversationMemory(int maxMessages) {
         if (maxMessages <= 0) {
             throw new IllegalArgumentException("shana.memory.max-messages 必须大于 0");
         }

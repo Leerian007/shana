@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -36,7 +37,7 @@ class JdbcConversationMemoryTest {
     @BeforeEach
     void setUp() {
         mapper = mock(ChatMessageMapper.class);
-        memory = new JdbcConversationMemory(mapper, 20);
+        memory = new JdbcConversationMemory(new JdbcMessageArchive(mapper), 20);
     }
 
     @Test
@@ -45,7 +46,9 @@ class JdbcConversationMemoryTest {
         memory.append("group-1", ChatMessage.user("u-1001", "你好"));
 
         ArgumentCaptor<ChatMessageEntity> captor = ArgumentCaptor.forClass(ChatMessageEntity.class);
-        verify(mapper).insert(captor.capture());
+        var ordered = inOrder(mapper);
+        ordered.verify(mapper).lockConversation("group-1");
+        ordered.verify(mapper).insert(captor.capture());
 
         ChatMessageEntity saved = captor.getValue();
         assertThat(saved.getConversationId()).isEqualTo("group-1");
@@ -78,7 +81,7 @@ class JdbcConversationMemoryTest {
     @Test
     @DisplayName("读取历史：按窗口大小取最近 N 条，且不发起 count 查询")
     void historyLimitsToWindowWithoutCountQuery() {
-        memory = new JdbcConversationMemory(mapper, 3);
+        memory = new JdbcConversationMemory(new JdbcMessageArchive(mapper), 3);
         doReturn(new Page<ChatMessageEntity>(1, 3, false)).when(mapper).selectPage(any(), any());
 
         memory.history("group-1");

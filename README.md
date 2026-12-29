@@ -293,7 +293,8 @@ export DB_USER=shana DB_PASSWORD=你的密码
 # 1) 用 Docker 起一个（见下方 Docker Compose 章节）
 # 2) 先建库建账号：CREATE DATABASE shana OWNER shana;
 # 3) 临时不连库跑起来（上下文退回进程内，重启即丢）
-SHANA_MEMORY_STORE=memory FLYWAY_ENABLED=false mvn -pl shana-application spring-boot:run
+SHANA_MEMORY_STORE=memory SHANA_ARCHIVE_ENABLED=false SHANA_RAG_ENABLED=false FLYWAY_ENABLED=false \
+  mvn -pl shana-application spring-boot:run
 ```
 
 ### 4. 验证
@@ -336,14 +337,14 @@ curl http://localhost:18080/actuator/health
 | 真实调用冒烟 | `LiveChatSmokeTest` | **是** | 真实 key、真实 token，默认跳过 |
 
 > 集成测试统一跑在 `test` profile 下（`@ActiveProfiles("test")`），
-> 该 profile 把会话存储切回内存实现并关闭 Flyway，
+> 该配置默认使用内存对话窗口，并关闭归档、长期记忆、RAG 和 Flyway，
 > 所以 `mvn test` 不需要本机有 PostgreSQL，也不需要 Redis。
 > 数据库行为由 `JdbcConversationMemoryTest`（Mock 验证生成的 SQL 语义）、
 > Redis 行为由 `RedisConversationMemoryTest`（Mock 验证发出的命令序列）与
 > `ChatMessageCodecTest`（编解码往返）覆盖；
-> 手动联调（启动应用 + 发消息 + 查表 / `redis-cli LRANGE`）负责剩下的部分。
-> `RedisMemoryWiringTest` 单独验证 `store=redis` 时装配的是 Redis 实现，
-> 不会和 JDBC、内存实现同时在场。
+> 手动联调（启动应用 + 发消息 + 查表 / `redis-cli GET`）负责剩下的部分。
+> Redis 装配测试覆盖 Redis 热窗口与 PostgreSQL 归档、长期记忆、RAG 同时启用的情况。
+> 缓存测试覆盖数据回源、游标补齐及 Redis 不可用时的处理。
 > 长期记忆拆成三段测：`SummaryDraftParserTest`（模型返回的各种不听话）、
 > `MemoryPromptRendererTest`（拼进 prompt 的样子）、`ConversationSummarizerTest`（何时触发、并发丢弃、失败不抛）。
 > `@Async` 在真实容器里的线程切换没有自动化覆盖，靠手动联调观察日志。
@@ -421,44 +422,40 @@ chat_message
 
 ### 实现切换
 
-`ConversationMemory` 有三个实现，通过 `shana.memory.store` 三选一（互斥装配）：
+通过 `shana.memory.store` 选择对话窗口。
 
-| 配置 | 实现 | 数据位置 | 场景 |
-| --- | --- | --- | --- |
-| `jdbc`（默认） | `JdbcConversationMemory` | PostgreSQL，**全量历史** | 正常运行、需要事后分析 |
-| `redis` | `RedisConversationMemory` | Redis LIST，**只留窗口内最近 N 条** | 多实例部署、上下文热数据 |
-| `memory` | `InMemoryConversationMemory` | 进程堆内存 | 单元测试、离线演示 |
-
-> 长期记忆（摘要 + 事实）只在 `jdbc` 下可用：`redis` / `memory` 模式没有完整历史，
-> 相关 Bean 不会装配，问答链路照常工作，只是没有跨窗口记忆。
+| 配置 | 窗口来源 |
+| --- | --- |
+| `jdbc`（默认） | 从 PostgreSQL 归档读取最近消息 |
+| `redis` | 使用共享的 Redis 热窗口。启用归档时，从 PostgreSQL 恢复 |
+| `memory` | 使用当前进程的内存窗口。启用归档后仍会保存原始消息 |
 
 ```bash
-# 用 Redis 存上下文（多实例共享）。此时消息不再落库；
-# 本机没有 PostgreSQL 时加 FLYWAY_ENABLED=false 跳过迁移，否则启动期会连库失败
-SHANA_MEMORY_STORE=redis FLYWAY_ENABLED=false mvn -pl shana-application spring-boot:run
+# 用 Redis 热窗口搭配 PostgreSQL 归档
+SHANA_MEMORY_STORE=redis mvn -pl shana-application spring-boot:run
 
-# 完全离线：不连库也不连 Redis
-SHANA_MEMORY_STORE=memory FLYWAY_ENABLED=false mvn -pl shana-application spring-boot:run
+# 只用本地内存运行
+SHANA_MEMORY_STORE=memory SHANA_ARCHIVE_ENABLED=false SHANA_RAG_ENABLED=false FLYWAY_ENABLED=false \
+  mvn -pl shana-application spring-boot:run
 ```
+
+### 归档、长期记忆和知识库
+
+| 环境变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| SHANA_ARCHIVE_ENABLED | true | 将原始对话写入 PostgreSQL |
+| SHANA_LONG_TERM_MEMORY_ENABLED | 跟随归档开关 | 读取现有摘要及事实。自动更新还需要开启归档 |
+| SHANA_RAG_ENABLED | true | 装配知识库 API 和向量存储 |
+| SHANA_RAG_STORE | pgvector | 知识库的向量存储 |
+| SHANA_RAG_CHAT_INJECTION_ENABLED | true | 在聊天中召回和注入资料 |
+
+如果以前用 SHANA_RAG_ENABLED=false 来关闭聊天中的资料注入，同时仍需使用知识库 API，请将 SHANA_RAG_ENABLED 设为 true，再设置 SHANA_RAG_CHAT_INJECTION_ENABLED=false。
 
 ### Redis 会话上下文
 
-启用 `store=redis` 后，每个会话对应一个 key：`shana:chat:{conversationId}`，
-结构是 LIST，新消息 `LPUSH` 到头部、`LTRIM` 裁到 `shana.memory.max-messages` 条，
-每次写入刷新 `shana.memory.ttl`（默认 `24h`）。读的时候反向遍历即时间正序。
+使用 SHANA_MEMORY_STORE=redis 并开启归档时，用户消息和回答各写入 PostgreSQL 一次。Redis 保存有 TTL 的对话窗口，查询时按归档游标补齐新增消息。Redis 缓存丢失、过期或不可用时，问答从 PostgreSQL 读取最近的消息。旧 Redis-only 模式里的消息没有 PostgreSQL 归档，因此切换到双存储后只能恢复已经归档的消息。
 
-三个必须知道的取舍：
-
-1. **Redis 只存热窗口，不是历史存档。** 会话冷下来就会过期，超出窗口的消息直接丢弃。
-   需要长期保留的全量消息仍然只有 `jdbc` 实现会落库。
-   换句话说：**Redis 替代的是 `memory` 的"上下文"角色，不能替代 PostgreSQL 的"存档"角色**。
-2. **不做静默降级。** Redis 连不上时 `append` / `history` 直接抛异常，接口返回 503。
-   这比"悄悄丢掉上下文、助手答得莫名其妙"更容易排查。
-3. **写入不是事务。** `LPUSH`、`LTRIM`、`EXPIRE` 三条命令顺序执行，并发时最坏多留几条，
-   下一次 `LTRIM` 会裁掉；为此上 Lua 脚本不划算。TTL 放在最后，避免留下永不过期的 key。
-
-> 想同时要"多实例共享"和"全量落库"，需要一个"Redis 缓存 + PostgreSQL 回源"的组合实现，
-> 属于独立的一步，当前未做——`store` 仍是三选一，不是叠加。
+如果明确选择只用 Redis 保存近期消息，可关闭归档。RAG 可以独立使用 PostgreSQL。PostgreSQL 窗口模式需要开启归档。Flyway 仍会检查既有迁移。启用 Flyway 时，数据库需要支持 V4 使用的 pgvector 扩展。
 
 ### 验证数据是否落库
 
@@ -521,8 +518,7 @@ POST /api/v1/chat
    代价是偶尔白跑一次模型调用，远好过旧摘要覆盖新摘要。
 3. **失败绝不影响主链路。** 模型超时、返回坏 JSON、队列满，都只记日志。
    游标没动，下次对话会重新触发，不会丢数据。
-4. **只依赖持久化存储。** Redis / 内存模式下没有完整历史，摘要不成立，
-   相关 Bean 不会装配，链路照常工作（只是没有跨窗口记忆）。这是刻意的约束，不是遗漏。
+4. **摘要需要历史归档。** 关闭归档会跳过摘要生成。单独开启长期记忆时，仍可读取已存的摘要和事实。
 
 ### prompt 里的位置
 
@@ -1120,8 +1116,8 @@ DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD
 REDIS_HOST REDIS_PORT REDIS_PASSWORD
 SHANA_LLM_API_KEY SHANA_LLM_BASE_URL SHANA_LLM_MODEL
 SHANA_EMBEDDING_API_KEY SHANA_EMBEDDING_BASE_URL SHANA_EMBEDDING_MODEL SHANA_EMBEDDING_DIM
-SHANA_MEMORY_STORE SHANA_MEMORY_TTL
-SHANA_RAG_ENABLED SHANA_RAG_TOP_K SHANA_RAG_MIN_SCORE
+SHANA_MEMORY_STORE SHANA_MEMORY_TTL SHANA_ARCHIVE_ENABLED SHANA_LONG_TERM_MEMORY_ENABLED
+SHANA_RAG_ENABLED SHANA_RAG_STORE SHANA_RAG_CHAT_INJECTION_ENABLED SHANA_RAG_TOP_K SHANA_RAG_MIN_SCORE
 SERVER_PORT
 ```
 
@@ -1331,7 +1327,6 @@ curl "http://localhost:18080/api/v1/knowledge/search?q=你的问题&topK=10"
 3. ~~**持久化**：建表 + Flyway 迁移 + MyBatis-Plus Mapper，把上下文与消息落到 PostgreSQL~~ ✅ 已完成。
 4. ~~**Redis 会话状态**：多实例共享上下文，替换 `InMemoryConversationMemory`~~
    ✅ 已完成（`SHANA_MEMORY_STORE=redis`；只承载窗口内的热上下文，全量历史仍由 PostgreSQL 负责）；
-   待补：Redis + PostgreSQL 的组合实现（缓存回源，兼顾共享与存档）。
 5. ~~**长期记忆**：对话摘要 + 关键信息抽取~~ ✅ 已完成（滚动摘要 + 追加式事实，异步、乐观并发）；
    待补：按相关性检索事实、摘要的定期重压缩（防止反复滚动后失真累积）。
 6. ~~**RAG**：文档切分、Embedding、向量检索（PostgreSQL pgvector 或独立向量库）~~

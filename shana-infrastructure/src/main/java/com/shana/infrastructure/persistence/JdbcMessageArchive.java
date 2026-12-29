@@ -9,23 +9,59 @@ import com.shana.memory.ConversationArchive;
 import com.shana.model.ChatMessage;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * 基于 chat_message 表的归档读取。
- *
- * <p>按会话读取摘要游标之后的有限批次，按消息 ID 升序返回。
+ * 基于 PostgreSQL 的原始消息归档。
  */
 @Component
-@ConditionalOnProperty(prefix = "shana.memory", name = "store", havingValue = "jdbc", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "shana.archive", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class JdbcMessageArchive implements ConversationArchive {
 
     private final ChatMessageMapper chatMessageMapper;
 
     public JdbcMessageArchive(ChatMessageMapper chatMessageMapper) {
         this.chatMessageMapper = chatMessageMapper;
+    }
+
+    @Override
+    @Transactional
+    public void append(String conversationId, ChatMessage message) {
+        Objects.requireNonNull(conversationId, "conversationId must not be null");
+        Objects.requireNonNull(message, "message must not be null");
+        // 同一会话按提交顺序分配消息 ID，防止摘要或缓存游标跳过稍晚提交的消息。
+        chatMessageMapper.lockConversation(conversationId);
+        ChatMessageEntity entity = new ChatMessageEntity();
+        entity.setConversationId(conversationId);
+        entity.setRole(MessageRoleCodec.toStorage(message.role()));
+        entity.setSenderId(message.senderId());
+        entity.setContent(message.content());
+        entity.setCreatedAt(OffsetDateTime.now());
+        chatMessageMapper.insert(entity);
+    }
+
+    @Override
+    public List<ArchiveMessage> recent(String conversationId, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        List<ChatMessageEntity> rows = chatMessageMapper.selectPage(new Page<>(1, limit, false),
+                Wrappers.<ChatMessageEntity>lambdaQuery()
+                        .eq(ChatMessageEntity::getConversationId, conversationId)
+                        .orderByDesc(ChatMessageEntity::getId)).getRecords();
+        return rows.reversed().stream().map(JdbcMessageArchive::toArchiveMessage).toList();
+    }
+
+    @Override
+    @Transactional
+    public void clear(String conversationId) {
+        chatMessageMapper.lockConversation(conversationId);
+        chatMessageMapper.delete(Wrappers.<ChatMessageEntity>lambdaQuery()
+                .eq(ChatMessageEntity::getConversationId, conversationId));
     }
 
     @Override
@@ -43,11 +79,11 @@ public class JdbcMessageArchive implements ConversationArchive {
                                 .orderByAsc(ChatMessageEntity::getId))
                 .getRecords();
 
-        List<ArchiveMessage> messages = new ArrayList<>(rows.size());
-        for (ChatMessageEntity row : rows) {
-            messages.add(new ArchiveMessage(row.getId(),
-                    new ChatMessage(MessageRoleCodec.fromStorage(row.getRole()), row.getSenderId(), row.getContent())));
-        }
-        return List.copyOf(messages);
+        return rows.stream().map(JdbcMessageArchive::toArchiveMessage).toList();
+    }
+
+    private static ArchiveMessage toArchiveMessage(ChatMessageEntity row) {
+        return new ArchiveMessage(row.getId(),
+                new ChatMessage(MessageRoleCodec.fromStorage(row.getRole()), row.getSenderId(), row.getContent()));
     }
 }

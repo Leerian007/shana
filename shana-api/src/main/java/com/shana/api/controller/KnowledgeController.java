@@ -31,7 +31,7 @@ import java.util.List;
  * 是"没检索到"还是"检索到了但模型没用"。有了它，先确认召回，再怀疑模型。
  *
  * <p>{@link KnowledgeBase} 用 {@link ObjectProvider} 注入而不是必填参数：
- * 知识库只在 {@code store=jdbc} 下装配，Redis / 内存模式下整个 Bean 不存在。
+ * 知识库由 RAG 配置独立启用。
  * 写成必填会让"没开知识库"变成启动失败——一个可选能力不该拖垮整个应用。
  * 代价是接口会返回 503 而不是 404，这里选 503：功能是"暂时不可用"，不是"没有这个接口"。
  */
@@ -73,7 +73,7 @@ public class KnowledgeController {
         KnowledgeBase knowledgeBase = knowledgeBaseProvider.getIfAvailable();
         if (knowledgeBase == null) {
             throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE,
-                    "知识库未启用：需要 shana.memory.store=jdbc（知识库必须落库，Redis/内存模式不支持）");
+                    "知识库未启用，请检查 shana.rag.enabled 与 shana.rag.store");
         }
         return knowledgeBase;
     }

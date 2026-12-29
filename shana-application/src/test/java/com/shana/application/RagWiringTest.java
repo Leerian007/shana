@@ -14,11 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 装配验证：{@code store=jdbc} 时知识库应当在场，且切片参数来自配置。
- *
- * <p>为什么需要这个测试：{@code RagConfiguration} 与 {@code PgVectorStore} 用了同一个
- * 配置条件，两处一旦写得不一致，就会出现"有存储没服务"或"有服务没存储"。
- * 这类问题单元测试看不见，只有在完整上下文里才能发现。
+ * 装配验证：内存对话窗口和 pgvector 知识库可独立启用。
  *
  * <p>本测试不需要真实数据库：DataSource 是懒建连的，Flyway 在 test profile 下关闭，
  * 所以只验证装配，不验证 SQL。
@@ -31,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @ActiveProfiles("test")
 @SpringBootTest(properties = {
-        "shana.memory.store=jdbc",
+        "shana.rag.enabled=true",
         "shana.embedding.api-key="
 })
 class RagWiringTest {
@@ -46,8 +42,8 @@ class RagWiringTest {
     private TextSplitter textSplitter;
 
     @Test
-    @DisplayName("store=jdbc 时装配 pgvector 存储与知识库服务")
-    void shouldWireKnowledgeBaseForJdbcStore() {
+    @DisplayName("保留内存对话窗口且关闭归档时，仍能装配知识库")
+    void shouldWireKnowledgeBaseIndependentlyOfConversationStorage() {
         assertThat(vectorStore).isNotNull();
         assertThat(knowledgeBase).isNotNull();
         assertThat(textSplitter).isNotNull();

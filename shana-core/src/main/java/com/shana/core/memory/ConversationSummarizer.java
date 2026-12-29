@@ -130,7 +130,7 @@ public class ConversationSummarizer {
         ConversationArchive archive = archiveProvider.getIfAvailable();
         LongTermMemory longTermMemory = longTermMemoryProvider.getIfAvailable();
         if (archive == null || longTermMemory == null) {
-            // Redis / 内存模式下没有完整历史，长期记忆不成立，安静跳过
+            // 生成摘要需要同时启用原始消息归档和长期记忆
             return false;
         }
 

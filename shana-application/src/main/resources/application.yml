@@ -103,15 +103,18 @@ shana:
     store: ${SHANA_MEMORY_STORE:jdbc}
     # 单个会话一次对话读取（喂给模型）的最近消息条数；只影响读取，不删除历史
     max-messages: 20
-    # 仅 store=redis 生效：会话在 Redis 中的存活时间，每次写入都会续期
+    # 仅 store=redis 生效：Redis 对话窗口 TTL
     ttl: ${SHANA_MEMORY_TTL:24h}
-    # 长期记忆（对话摘要 + 关键信息抽取）只在 store=jdbc 下生效：
-    # 没有完整历史就无从摘要，Redis/内存模式会自动跳过，不影响问答
     summary:
       # 未消化的消息攒够多少条才触发一次摘要。太小会让模型调用过于频繁，太大则记忆滞后
       trigger-messages: ${SHANA_MEMORY_SUMMARY_TRIGGER:20}
       # 单次喂给模型的原文上限，超出的部分下一轮继续消化（摘要游标会推进）
       batch-size: ${SHANA_MEMORY_SUMMARY_BATCH:50}
+  archive:
+    # 原始消息归档。选用 JDBC 对话窗口时需要开启。
+    enabled: ${SHANA_ARCHIVE_ENABLED:true}
+  long-term-memory:
+    enabled: ${SHANA_LONG_TERM_MEMORY_ENABLED:${shana.archive.enabled}}
   agent:
     # 关闭后模型不再拿到任何工具，退化成纯对话。
     # 排查"是不是工具把回答带偏了"时用，比删代码快
@@ -158,8 +161,10 @@ shana:
     batch-size: ${SHANA_EMBEDDING_BATCH:16}
 
   rag:
-    # 关掉后问答不再注入检索结果，但入库/检索接口仍然可用——便于单独确认召回质量
     enabled: ${SHANA_RAG_ENABLED:true}
+    store: ${SHANA_RAG_STORE:pgvector}
+    # 只关闭对话里的检索注入时，知识库接口仍可使用
+    chat-injection-enabled: ${SHANA_RAG_CHAT_INJECTION_ENABLED:true}
     chunk:
       # 单块上限（字符数）。中文 1 字≈1 token，800 字对 bge-m3 是很稳的长度
       max-chars: ${SHANA_RAG_CHUNK_MAX:800}

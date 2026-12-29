@@ -1,86 +1,38 @@
 package com.shana.infrastructure.persistence;
 
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.shana.infrastructure.persistence.entity.ChatMessageEntity;
-import com.shana.infrastructure.persistence.mapper.ChatMessageMapper;
+import com.shana.memory.ArchiveMessage;
+import com.shana.memory.ConversationArchive;
 import com.shana.memory.ConversationMemory;
 import com.shana.model.ChatMessage;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 
-import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
-/**
- * 基于 PostgreSQL 的会话上下文实现，默认启用。
- *
- * <p>与内存实现的关键差异：<b>只限制读取条数，不删除历史数据</b>。
- * 内存版为了省内存会把超出窗口的消息丢掉，而数据库里的全量历史是后续
- * 长期记忆、历史回溯的原料，删掉就再也拿不回来了。
- *
- * <p>用 {@code @ConditionalOnProperty} 与 {@code InMemoryConversationMemory} 二选一：
- * 设 {@code shana.memory.store=memory} 可切回内存实现，单元测试与离线演示时用得上。
- */
-@Component
-@ConditionalOnProperty(prefix = "shana.memory", name = "store", havingValue = "jdbc", matchIfMissing = true)
+/** 直接从 PostgreSQL 归档读取最近的对话。 */
 public class JdbcConversationMemory implements ConversationMemory {
 
-    private final ChatMessageMapper chatMessageMapper;
+    private final ConversationArchive archive;
     private final int maxMessages;
 
-    public JdbcConversationMemory(ChatMessageMapper chatMessageMapper,
-                                  @Value("${shana.memory.max-messages:20}") int maxMessages) {
+    public JdbcConversationMemory(ConversationArchive archive, int maxMessages) {
         if (maxMessages <= 0) {
             throw new IllegalArgumentException("shana.memory.max-messages 必须大于 0");
         }
-        this.chatMessageMapper = chatMessageMapper;
+        this.archive = archive;
         this.maxMessages = maxMessages;
     }
 
     @Override
     public void append(String conversationId, ChatMessage message) {
-        Objects.requireNonNull(conversationId, "conversationId must not be null");
-        Objects.requireNonNull(message, "message must not be null");
-
-        ChatMessageEntity entity = new ChatMessageEntity();
-        entity.setConversationId(conversationId);
-        entity.setRole(MessageRoleCodec.toStorage(message.role()));
-        // 发送者只做留存：写库是为了以后能按人聚合，读出来拼 prompt 时不会被使用
-        entity.setSenderId(message.senderId());
-        entity.setContent(message.content());
-        entity.setCreatedAt(OffsetDateTime.now());
-        chatMessageMapper.insert(entity);
+        archive.append(conversationId, message);
     }
 
     @Override
     public List<ChatMessage> history(String conversationId) {
-        // 按主键倒序取最近 N 条：自增主键比时间戳更适合定序，同一毫秒插入也不会乱
-        Page<ChatMessageEntity> page = new Page<>(1, maxMessages, false);
-        List<ChatMessageEntity> rows = chatMessageMapper.selectPage(page,
-                        Wrappers.<ChatMessageEntity>lambdaQuery()
-                                .eq(ChatMessageEntity::getConversationId, conversationId)
-                                .orderByDesc(ChatMessageEntity::getId))
-                .getRecords();
-
-        // 上面是"最近的在前"，转成对话顺序要翻回来（时间正序）
-        List<ChatMessage> messages = new ArrayList<>(rows.size());
-        for (int i = rows.size() - 1; i >= 0; i--) {
-            messages.add(toChatMessage(rows.get(i)));
-        }
-        return List.copyOf(messages);
+        return archive.recent(conversationId, maxMessages).stream().map(ArchiveMessage::message).toList();
     }
 
     @Override
     public void clear(String conversationId) {
-        chatMessageMapper.delete(Wrappers.<ChatMessageEntity>lambdaQuery()
-                .eq(ChatMessageEntity::getConversationId, conversationId));
-    }
-
-    private ChatMessage toChatMessage(ChatMessageEntity entity) {
-        return new ChatMessage(MessageRoleCodec.fromStorage(entity.getRole()), entity.getSenderId(), entity.getContent());
+        archive.clear(conversationId);
     }
 }

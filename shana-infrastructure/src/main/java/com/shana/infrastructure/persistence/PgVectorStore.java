@@ -12,8 +12,6 @@ import com.shana.rag.store.VectorStore;
 import com.shana.rag.store.VectorizedChunk;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -22,15 +20,10 @@ import java.util.Optional;
 /**
  * 基于 PostgreSQL + pgvector 的向量存储。
  *
- * <p>跟着 {@code store=jdbc} 一起启用：知识库必须落库才有意义，
- * Redis 版上下文连历史都不保留，更不可能承载一份需要长期存在的资料库。
- *
  * <p>写入整体在一个事务里。中途失败（比如某条向量维度不匹配）会全部回滚，
  * 不会留下"文档记录有了、片段缺一半"的状态——那种数据在检索时表现为
  * "明明上传了却搜不到"，非常难排查。
  */
-@Component
-@ConditionalOnProperty(prefix = "shana.memory", name = "store", havingValue = "jdbc", matchIfMissing = true)
 public class PgVectorStore implements VectorStore {
 
     private static final Logger log = LoggerFactory.getLogger(PgVectorStore.class);

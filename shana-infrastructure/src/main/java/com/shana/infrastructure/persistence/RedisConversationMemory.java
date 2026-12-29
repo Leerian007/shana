@@ -3,10 +3,7 @@ package com.shana.infrastructure.persistence;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shana.memory.ConversationMemory;
 import com.shana.model.ChatMessage;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -33,8 +30,6 @@ import java.util.Objects;
  * <p>Redis 不可用时直接抛异常，不做静默降级：上下文缺失会让助手答得莫名其妙，
  * 明确失败比悄悄丢掉记忆更容易排查。
  */
-@Component
-@ConditionalOnProperty(prefix = "shana.memory", name = "store", havingValue = "redis")
 public class RedisConversationMemory implements ConversationMemory {
 
     /** key 前缀，避免和同一个 Redis 里的其它业务数据混在一起 */
@@ -47,8 +42,8 @@ public class RedisConversationMemory implements ConversationMemory {
 
     public RedisConversationMemory(StringRedisTemplate redisTemplate,
                                    ObjectMapper objectMapper,
-                                   @Value("${shana.memory.max-messages:20}") int maxMessages,
-                                   @Value("${shana.memory.ttl:24h}") Duration ttl) {
+                                   int maxMessages,
+                                   Duration ttl) {
         if (maxMessages <= 0) {
             throw new IllegalArgumentException("shana.memory.max-messages 必须大于 0");
         }

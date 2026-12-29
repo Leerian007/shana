@@ -13,6 +13,12 @@ shana:
   memory:
     # 切回进程内实现，避免测试依赖数据库
     store: memory
+  archive:
+    enabled: false
+  long-term-memory:
+    enabled: false
+  rag:
+    enabled: false
   openai-compat:
     # 测试环境默认不校验 Bearer key（相关鉴权测试通过 @TestPropertySource 显式开启）
     api-key: ""

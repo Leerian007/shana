@@ -18,16 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 基于 PostgreSQL 的长期记忆实现。
- *
- * <p>为什么跟着 {@code store=jdbc} 一起启用：长期记忆依赖完整的历史消息，
- * 只有持久化存储才有。Redis 版上下文只留窗口内的几十条，用它做摘要会得出
- * "只聊过这 20 句"的错觉，比没有记忆更糟。
- * 所以这里刻意不提供"退化实现"，条件不满足时整个端口不存在，
- * 由编排层跳过记忆装配。
+ * 基于 PostgreSQL 的摘要与事实存储。
  */
 @Component
-@ConditionalOnProperty(prefix = "shana.memory", name = "store", havingValue = "jdbc", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "shana.long-term-memory", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class JdbcLongTermMemory implements LongTermMemory {
 
     private final ConversationSummaryMapper summaryMapper;
