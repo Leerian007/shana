@@ -1,9 +1,17 @@
 package com.shana.agent.tool;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.networknt.schema.JsonSchema;
+import com.networknt.schema.JsonSchemaFactory;
+import com.networknt.schema.SpecVersion;
 import com.shana.model.ToolSpec;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +31,12 @@ import java.util.Set;
 @Component
 public class ToolRegistry {
 
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
+    private static final JsonSchemaFactory SCHEMAS = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012);
+
+    private final Map<String, JsonSchema> argumentSchemas;
     private final Map<String, Tool> tools;
     private final List<ToolSpec> specs;
 
@@ -38,10 +52,32 @@ public class ToolRegistry {
         // 用 unmodifiableMap 而不是 Map.copyOf，以保留注册顺序
         this.tools = Collections.unmodifiableMap(registered);
         this.specs = registered.values().stream().map(Tool::spec).toList();
+        Map<String, JsonSchema> schemas = new HashMap<>();
+        for (ToolSpec spec : specs) {
+            JsonSchema schema = SCHEMAS.getSchema(spec.parametersSchema());
+            schema.initializeValidators();
+            schemas.put(spec.name(), schema);
+        }
+        this.argumentSchemas = Map.copyOf(schemas);
     }
 
     public Optional<Tool> find(String name) {
         return Optional.ofNullable(tools.get(name));
+    }
+
+    /** 检查参数是否为符合工具 schema 的 JSON 对象。无参调用按空对象验证。 */
+    public boolean acceptsArguments(String name, String arguments) {
+        JsonSchema schema = argumentSchemas.get(name);
+        if (schema == null) {
+            return false;
+        }
+        try {
+            JsonNode value = arguments == null || arguments.isBlank()
+                    ? JSON.createObjectNode() : JSON.readTree(arguments);
+            return value != null && value.isObject() && schema.validate(value).isEmpty();
+        } catch (JsonProcessingException e) {
+            return false;
+        }
     }
 
     /** 全部工具的只读副本，保持注册顺序。 */

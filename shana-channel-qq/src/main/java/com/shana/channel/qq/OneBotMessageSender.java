@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CompletionException;
 
 /**
  * 通过 OneBot 动作把文本发回 QQ。
@@ -75,12 +74,9 @@ public final class OneBotMessageSender implements QqMessageSender {
         try {
             api.call(action, params).join();
             return true;
-        } catch (CompletionException e) {
-            log.warn("发送 QQ 消息失败 conversation={} action={}：{}",
-                    to.conversationId(), action, rootMessage(e));
-            return false;
         } catch (RuntimeException e) {
-            log.warn("发送 QQ 消息异常 conversation={} action={}", to.conversationId(), action, e);
+            log.warn("发送 QQ 消息异常 conversation={} action={} type={}",
+                    to.conversationId(), action, e.getClass().getSimpleName());
             return false;
         }
     }
@@ -97,11 +93,4 @@ public final class OneBotMessageSender implements QqMessageSender {
         }
     }
 
-    private static String rootMessage(Throwable error) {
-        Throwable cursor = error;
-        while (cursor.getCause() != null && cursor.getCause() != cursor) {
-            cursor = cursor.getCause();
-        }
-        return cursor.getMessage() == null ? cursor.getClass().getSimpleName() : cursor.getMessage();
-    }
 }

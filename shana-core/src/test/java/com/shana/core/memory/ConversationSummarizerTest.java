@@ -22,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -39,7 +40,7 @@ import static org.mockito.Mockito.verify;
  */
 class ConversationSummarizerTest {
 
-    private static final String CONVERSATION_ID = "group-1";
+    private static final String CONVERSATION_ID = "personal-1";
 
     private ConversationArchive archive;
     private LongTermMemory longTermMemory;
@@ -57,7 +58,7 @@ class ConversationSummarizerTest {
 
         summarizer = new ConversationSummarizer(
                 providers.of(archive), providers.of(longTermMemory), registry,
-                20, 50, LlmProvider.OPENAI_COMPATIBLE);
+                3, 50, LlmProvider.OPENAI_COMPATIBLE);
     }
 
     @Test
@@ -65,7 +66,7 @@ class ConversationSummarizerTest {
     void shouldSkipWhenArchiveAbsent() {
         summarizer = new ConversationSummarizer(
                 providers.empty(), providers.of(longTermMemory), mock(LlmClientRegistry.class),
-                20, 50, LlmProvider.OPENAI_COMPATIBLE);
+                3, 50, LlmProvider.OPENAI_COMPATIBLE);
 
         assertThat(summarizer.doSummarize(CONVERSATION_ID)).isFalse();
     }
@@ -73,7 +74,7 @@ class ConversationSummarizerTest {
     @Test
     @DisplayName("会话里没有消息时不调用模型")
     void shouldSkipWhenConversationEmpty() {
-        given(archive.latestMessageId(CONVERSATION_ID)).willReturn(0L);
+        given(longTermMemory.load(CONVERSATION_ID, 0)).willReturn(MemorySnapshot.empty());
 
         assertThat(summarizer.doSummarize(CONVERSATION_ID)).isFalse();
         verify(llmClient, never()).chat(any());
@@ -82,19 +83,18 @@ class ConversationSummarizerTest {
     @Test
     @DisplayName("未消化的消息不足阈值时不调用模型")
     void shouldSkipWhenBelowThreshold() {
-        given(archive.latestMessageId(CONVERSATION_ID)).willReturn(10L);
         given(longTermMemory.load(CONVERSATION_ID, 0)).willReturn(new MemorySnapshot("旧摘要", 5L, List.of()));
-        // 只有 5 条待消化，阈值是 20
+        given(archive.after(CONVERSATION_ID, 5L, 50)).willReturn(List.of(
+                new ArchiveMessage(10000L, ChatMessage.user("两轮之间其他会话已写入很多条消息"))));
 
         assertThat(summarizer.doSummarize(CONVERSATION_ID)).isFalse();
         verify(llmClient, never()).chat(any());
-        verify(longTermMemory, never()).advanceSummary(anyString(), anyString(), anyLong(), anyLong());
+        verify(longTermMemory, never()).commitSummary(anyString(), anyLong(), anyLong(), anyString(), any());
     }
 
     @Test
     @DisplayName("达到阈值时调用模型并推进游标、写入事实")
     void shouldSummarizeAndAdvanceCursor() {
-        given(archive.latestMessageId(CONVERSATION_ID)).willReturn(30L);
         given(longTermMemory.load(CONVERSATION_ID, 0)).willReturn(new MemorySnapshot("旧摘要", 5L, List.of()));
         given(archive.after(CONVERSATION_ID, 5L, 50)).willReturn(List.of(
                 new ArchiveMessage(6L, ChatMessage.user("u-1001", "我在学 Flink")),
@@ -103,66 +103,64 @@ class ConversationSummarizerTest {
         given(llmClient.chat(any())).willReturn(new ChatResponse("""
                 {"summary":"群里在聊 Flink 和周末看比赛","facts":[{"kind":"PERSON","subject":"","content":"有成员在学 Flink"}]}
                 """, LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
-        given(longTermMemory.advanceSummary(CONVERSATION_ID, "群里在聊 Flink 和周末看比赛", 8L, 5L))
+        List<MemoryFact> facts = List.of(MemoryFact.of(FactKind.PERSON, "", "有成员在学 Flink"));
+        given(longTermMemory.commitSummary(CONVERSATION_ID, 5L, 8L, "群里在聊 Flink 和周末看比赛", facts))
                 .willReturn(true);
 
         assertThat(summarizer.doSummarize(CONVERSATION_ID)).isTrue();
 
-        verify(longTermMemory).advanceSummary(CONVERSATION_ID, "群里在聊 Flink 和周末看比赛", 8L, 5L);
-        verify(longTermMemory).addFacts(eq(CONVERSATION_ID),
-                eq(List.of(MemoryFact.of(FactKind.PERSON, "", "有成员在学 Flink"))), eq(8L));
+        verify(longTermMemory).commitSummary(CONVERSATION_ID, 5L, 8L, "群里在聊 Flink 和周末看比赛", facts);
     }
 
     @Test
     @DisplayName("摘要已被其它实例推进时丢弃本次结果，不写事实")
     void shouldDiscardWhenAnotherInstanceWon() {
-        given(archive.latestMessageId(CONVERSATION_ID)).willReturn(30L);
         given(longTermMemory.load(CONVERSATION_ID, 0)).willReturn(new MemorySnapshot(null, 0L, List.of()));
-        given(archive.after(CONVERSATION_ID, 0L, 50)).willReturn(List.of(
-                new ArchiveMessage(1L, ChatMessage.user("u-1001", "你好"))));
+        given(archive.after(CONVERSATION_ID, 0L, 50)).willReturn(IntStream.rangeClosed(1, 3)
+                .mapToObj(id -> new ArchiveMessage(id, ChatMessage.user("u-1001", "你好")))
+                .toList());
         given(llmClient.chat(any())).willReturn(new ChatResponse(
                 "{\"summary\":\"打招呼\",\"facts\":[]}",
                 LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
         // 乐观更新没有命中：说明另一个实例已经推进过游标
-        given(longTermMemory.advanceSummary(eq(CONVERSATION_ID), anyString(), anyLong(), anyLong()))
+        given(longTermMemory.commitSummary(eq(CONVERSATION_ID), anyLong(), anyLong(), anyString(), any()))
                 .willReturn(false);
 
         assertThat(summarizer.doSummarize(CONVERSATION_ID)).isFalse();
-        verify(longTermMemory, never()).addFacts(anyString(), any(), anyLong());
+        verify(longTermMemory).commitSummary(CONVERSATION_ID, 0L, 3L, "打招呼", List.of());
     }
 
     @Test
     @DisplayName("模型返回坏 JSON 时只记日志，不向外抛异常")
     void shouldSwallowFailure() {
-        given(archive.latestMessageId(CONVERSATION_ID)).willReturn(30L);
         given(longTermMemory.load(CONVERSATION_ID, 0)).willReturn(new MemorySnapshot(null, 0L, List.of()));
-        given(archive.after(CONVERSATION_ID, 0L, 50)).willReturn(List.of(
-                new ArchiveMessage(1L, ChatMessage.user("u-1001", "你好"))));
+        given(archive.after(CONVERSATION_ID, 0L, 50)).willReturn(IntStream.rangeClosed(1, 3)
+                .mapToObj(id -> new ArchiveMessage(id, ChatMessage.user("u-1001", "你好")))
+                .toList());
         given(llmClient.chat(any())).willReturn(new ChatResponse(
                 "抱歉，我无法完成", LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
 
         assertThatCode(() -> summarizer.summarizeAsync(CONVERSATION_ID)).doesNotThrowAnyException();
-        verify(longTermMemory, never()).advanceSummary(anyString(), anyString(), anyLong(), anyLong());
+        verify(longTermMemory, never()).commitSummary(anyString(), anyLong(), anyLong(), anyString(), any());
     }
 
     @Test
     @DisplayName("模型调用失败时不影响游标")
     void shouldNotAdvanceCursorWhenModelFails() {
-        given(archive.latestMessageId(CONVERSATION_ID)).willReturn(30L);
         given(longTermMemory.load(CONVERSATION_ID, 0)).willReturn(new MemorySnapshot(null, 0L, List.of()));
-        given(archive.after(CONVERSATION_ID, 0L, 50)).willReturn(List.of(
-                new ArchiveMessage(1L, ChatMessage.user("u-1001", "你好"))));
+        given(archive.after(CONVERSATION_ID, 0L, 50)).willReturn(IntStream.rangeClosed(1, 3)
+                .mapToObj(id -> new ArchiveMessage(id, ChatMessage.user("u-1001", "你好")))
+                .toList());
         given(llmClient.chat(any())).willThrow(
                 new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, "上游超时"));
 
         assertThatCode(() -> summarizer.summarizeAsync(CONVERSATION_ID)).doesNotThrowAnyException();
-        verify(longTermMemory, never()).advanceSummary(anyString(), anyString(), anyLong(), anyLong());
+        verify(longTermMemory, never()).commitSummary(anyString(), anyLong(), anyLong(), anyString(), any());
     }
 
     @Test
     @DisplayName("喂给模型的原文带消息 ID 与发言者，且不含 system 消息")
     void shouldRenderBatchWithIdAndSpeaker() {
-        given(archive.latestMessageId(CONVERSATION_ID)).willReturn(30L);
         given(longTermMemory.load(CONVERSATION_ID, 0)).willReturn(new MemorySnapshot(null, 0L, List.of()));
         given(archive.after(CONVERSATION_ID, 0L, 50)).willReturn(List.of(
                 new ArchiveMessage(11L, ChatMessage.user("u-1001", "我在学 Flink")),
@@ -171,7 +169,7 @@ class ConversationSummarizerTest {
         given(llmClient.chat(any())).willReturn(new ChatResponse(
                 "{\"summary\":\"聊了 Flink\",\"facts\":[]}",
                 LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
-        given(longTermMemory.advanceSummary(anyString(), anyString(), anyLong(), anyLong())).willReturn(true);
+        given(longTermMemory.commitSummary(anyString(), anyLong(), anyLong(), anyString(), any())).willReturn(true);
 
         summarizer.doSummarize(CONVERSATION_ID);
 
@@ -186,6 +184,31 @@ class ConversationSummarizerTest {
                 .doesNotContain("[12]");
         // 摘要用低温度，避免同一段对话每次总结出不同版本
         assertThat(captor.getValue().temperature()).isEqualTo(0.2);
+    }
+
+    @Test
+    @DisplayName("触发阈值可以高于摘要批次大小，摘要游标只推进到实际发送的消息")
+    void shouldKeepBatchLimitWhenTriggerIsHigher() {
+        LlmClientRegistry registry = mock(LlmClientRegistry.class);
+        given(registry.get(LlmProvider.OPENAI_COMPATIBLE)).willReturn(llmClient);
+        summarizer = new ConversationSummarizer(providers.of(archive), providers.of(longTermMemory),
+                registry, 3, 2, LlmProvider.OPENAI_COMPATIBLE);
+
+        given(longTermMemory.load(CONVERSATION_ID, 0)).willReturn(MemorySnapshot.empty());
+        given(archive.after(CONVERSATION_ID, 0L, 3)).willReturn(List.of(
+                new ArchiveMessage(2L, ChatMessage.user("第一句")),
+                new ArchiveMessage(6L, ChatMessage.assistant("第二句")),
+                new ArchiveMessage(10L, ChatMessage.user("留给下一次"))));
+        given(llmClient.chat(any())).willReturn(new ChatResponse(
+                "{\"summary\":\"两条消息\",\"facts\":[]}",
+                LlmProvider.OPENAI_COMPATIBLE, "test-model", TokenUsage.unknown()));
+        given(longTermMemory.commitSummary(CONVERSATION_ID, 0L, 6L, "两条消息", List.of())).willReturn(true);
+
+        assertThat(summarizer.doSummarize(CONVERSATION_ID)).isTrue();
+
+        ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient).chat(captor.capture());
+        assertThat(captor.getValue().messages().get(1).content()).contains("[2]", "[6]").doesNotContain("[10]");
     }
 
     /** 用 Mockito 造 ObjectProvider，只为控制"Bean 在不在"。 */

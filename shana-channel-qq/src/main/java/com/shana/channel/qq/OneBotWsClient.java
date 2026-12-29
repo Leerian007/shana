@@ -167,13 +167,13 @@ public final class OneBotWsClient implements OneBotApi, AutoCloseable {
         }
         builder.buildAsync(uri, new FrameListener()).whenComplete((webSocket, error) -> {
             if (error != null) {
-                log.warn("连接 NapCat 失败：{}", rootMessage(error));
+                log.warn("连接 NapCat 失败：{}", rootErrorType(error));
                 scheduleReconnect();
                 return;
             }
             socket = webSocket;
             failures = 0;
-            log.info("已连接 NapCat：{}", uri);
+            log.info("已连接 NapCat: host={}, port={}", uri.getHost(), uri.getPort());
         });
     }
 
@@ -207,7 +207,7 @@ public final class OneBotWsClient implements OneBotApi, AutoCloseable {
         }
         call("get_status", null).whenComplete((response, error) -> {
             if (error != null) {
-                log.warn("NapCat 心跳失败，主动断开重连：{}", rootMessage(error));
+                log.warn("NapCat 心跳失败，主动断开重连：{}", rootErrorType(error));
                 dropConnection();
             }
         });
@@ -227,7 +227,7 @@ public final class OneBotWsClient implements OneBotApi, AutoCloseable {
         try {
             node = objectMapper.readTree(frame);
         } catch (JsonProcessingException e) {
-            log.warn("无法解析 NapCat 下发帧：{}", abbreviate(frame));
+            log.warn("无法解析 NapCat 下发帧");
             return;
         }
         if (node.hasNonNull("echo")) {
@@ -235,14 +235,14 @@ public final class OneBotWsClient implements OneBotApi, AutoCloseable {
             return;
         }
         if (!node.has("post_type")) {
-            log.debug("忽略未知帧：{}", abbreviate(frame));
+            log.debug("忽略未知 NapCat 帧");
             return;
         }
         try {
             eventListener.accept(node);
         } catch (RuntimeException e) {
             // 业务侧抛错（解析失败、策略异常）不该掀翻整条连接
-            log.warn("处理事件失败：{}", abbreviate(frame), e);
+            log.warn("处理 NapCat 事件失败: type={}", e.getClass().getSimpleName());
         }
     }
 
@@ -263,17 +263,12 @@ public final class OneBotWsClient implements OneBotApi, AutoCloseable {
         future.complete(response);
     }
 
-    private static String rootMessage(Throwable error) {
+    private static String rootErrorType(Throwable error) {
         Throwable cursor = error;
         while (cursor.getCause() != null && cursor.getCause() != cursor) {
             cursor = cursor.getCause();
         }
-        String message = cursor.getMessage();
-        return message == null ? cursor.getClass().getSimpleName() : message;
-    }
-
-    private static String abbreviate(String text) {
-        return text.length() <= 200 ? text : text.substring(0, 200) + "…";
+        return cursor.getClass().getSimpleName();
     }
 
     /** 每个连接一个实例：拼接缓冲不能跨连接复用，否则重连时的残帧会混进新消息。 */
@@ -300,7 +295,7 @@ public final class OneBotWsClient implements OneBotApi, AutoCloseable {
 
         @Override
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-            log.warn("NapCat 连接关闭 code={} reason={}", statusCode, reason);
+            log.warn("NapCat 连接关闭 code={}", statusCode);
             if (socket == webSocket) {
                 socket = null;
             }
@@ -310,7 +305,7 @@ public final class OneBotWsClient implements OneBotApi, AutoCloseable {
 
         @Override
         public void onError(WebSocket webSocket, Throwable error) {
-            log.warn("NapCat 连接异常：{}", rootMessage(error));
+            log.warn("NapCat 连接异常：{}", rootErrorType(error));
             if (socket == webSocket) {
                 socket = null;
             }

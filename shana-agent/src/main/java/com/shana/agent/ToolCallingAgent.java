@@ -20,8 +20,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -60,9 +61,6 @@ public class ToolCallingAgent implements Agent {
      */
     private static final int MAX_RESULT_CHARS = 4000;
 
-    /** 回填给模型的错误信息长度上限，避免异常 message 里带出整段 SQL 或堆栈。 */
-    private static final int MAX_ERROR_CHARS = 300;
-
     private final LlmClientRegistry llmClientRegistry;
     private final ToolRegistry toolRegistry;
     private final boolean enabled;
@@ -88,7 +86,11 @@ public class ToolCallingAgent implements Agent {
         // 同一个适配器不应该因为"这次没人听"就换一套解析逻辑
         StreamingLlmClient streamingClient = client instanceof StreamingLlmClient candidate ? candidate : null;
         // 关掉开关或一个工具都没注册时，specs 为空，下面的循环转一圈就返回——不需要单独写"纯对话"分支
-        List<ToolSpec> specs = enabled ? toolRegistry.specs() : List.of();
+        List<ToolSpec> specs = enabled
+                ? toolRegistry.specs().stream().filter(spec -> request.allowsTool(spec.name())).toList()
+                : List.of();
+        Set<String> allowedTools = new LinkedHashSet<>();
+        specs.forEach(spec -> allowedTools.add(spec.name()));
         if (!enabled && !toolRegistry.isEmpty()) {
             log.info("工具调用已关闭（shana.agent.enabled=false），本次对话不提供任何工具");
         }
@@ -115,14 +117,12 @@ public class ToolCallingAgent implements Agent {
             // assistant 的 tool_calls 消息与随后每条 tool 结果必须成对出现，顺序和 id 都不能变
             messages.add(ChatMessage.assistantToolCalls(response.content(), response.toolCalls()));
             for (ToolCall call : response.toolCalls()) {
-                toolsUsed.add(call.name());
-                // 先通知再执行：工具可能要跑几秒，客户端需要立刻显示"正在查…"而不是干等
-                listener.onToolCall(call.name());
-                messages.add(ChatMessage.toolResult(call.id(), invoke(call, request.context())));
+                messages.add(ChatMessage.toolResult(call.id(),
+                        invoke(call, request.context(), allowedTools, toolsUsed, listener)));
             }
             log.debug("第 {} 轮工具调用: conversationId={}, tools={}",
                     round, request.context().conversationId(),
-                    response.toolCalls().stream().map(ToolCall::name).toList());
+                    toolsUsed);
         }
 
         log.warn("工具调用达到轮次上限，改为不带工具再问一次: conversationId={}, rounds={}, tools={}",
@@ -184,31 +184,34 @@ public class ToolCallingAgent implements Agent {
      * <p>注意这里<b>吞掉</b>了异常而不是向上抛：工具报错属于"这一轮信息不足"，
      * 模型完全可以换个参数重试，或者直接告诉用户"查不到"。
      */
-    private String invoke(ToolCall call, ToolContext context) {
-        Optional<Tool> tool = toolRegistry.find(call.name());
-        if (tool.isEmpty()) {
-            // 模型编出一个不存在的工具是常见现象（尤其是工具多、说明写得模糊时），
-            // 把可用清单回给它，下一轮往往就能调到正确的那个
-            log.warn("模型请求了不存在的工具: name={}", call.name());
-            return "错误：没有名为 " + call.name() + " 的工具。可用工具：" + String.join("、", toolRegistry.names());
+    private String invoke(ToolCall call, ToolContext context, Set<String> allowedTools,
+                          List<String> toolsUsed, AgentListener listener) {
+        if (!enabled) {
+            return "错误：本次对话已关闭工具调用。";
+        }
+        Tool tool = toolRegistry.find(call.name()).orElse(null);
+        if (tool == null) {
+            return "错误：没有名为 " + call.name() + " 的工具。可用工具：" + String.join("、", allowedTools);
+        }
+        if (!allowedTools.contains(call.name())) {
+            return "错误：本次请求未获准调用该工具。";
+        }
+        if (!toolRegistry.acceptsArguments(call.name(), call.arguments())) {
+            return "错误：工具参数不符合定义，请检查参数类型和必填项。";
         }
 
+        toolsUsed.add(call.name());
+        listener.onToolCall(call.name());
         try {
-            String result = tool.get().execute(context, call.arguments());
+            String result = tool.execute(context, call.arguments());
             if (result == null || result.isBlank()) {
                 return "工具执行成功，但没有任何内容返回。";
             }
             return truncate(result);
         } catch (RuntimeException e) {
-            log.warn("工具执行失败: name={}, cause={}", call.name(), e.toString());
-            return "错误：工具 " + call.name() + " 执行失败 - " + describe(e);
+            log.warn("工具执行失败: name={}, type={}", call.name(), e.getClass().getSimpleName());
+            return "错误：工具 " + call.name() + " 执行失败，请稍后重试。";
         }
-    }
-
-    private static String describe(RuntimeException e) {
-        String message = e.getMessage();
-        String detail = (message == null || message.isBlank()) ? e.getClass().getSimpleName() : message;
-        return detail.length() <= MAX_ERROR_CHARS ? detail : detail.substring(0, MAX_ERROR_CHARS) + "…";
     }
 
     private static String truncate(String result) {

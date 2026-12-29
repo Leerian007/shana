@@ -6,6 +6,7 @@ import com.shana.model.LlmProvider;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 一次 Agent 调用的输入。
@@ -17,8 +18,18 @@ import java.util.Objects;
  * @param provider 目标模型提供方
  * @param messages 初始消息列表，至少一条
  * @param context  工具执行上下文（当前会话、发言人）
+ * @param allowedTools 本次请求允许的工具名。null 沿用已注册工具，空集合禁用工具。
  */
-public record AgentRequest(LlmProvider provider, List<ChatMessage> messages, ToolContext context) {
+public record AgentRequest(LlmProvider provider, List<ChatMessage> messages, ToolContext context,
+                           Set<String> allowedTools) {
+
+    public AgentRequest(LlmProvider provider, List<ChatMessage> messages, ToolContext context) {
+        this(provider, messages, context, null);
+    }
+
+    boolean allowsTool(String name) {
+        return allowedTools == null || allowedTools.contains(name);
+    }
 
     public AgentRequest {
         Objects.requireNonNull(provider, "provider must not be null");
@@ -27,5 +38,6 @@ public record AgentRequest(LlmProvider provider, List<ChatMessage> messages, Too
             throw new IllegalArgumentException("messages must not be empty");
         }
         messages = List.copyOf(messages);
+        allowedTools = allowedTools == null ? null : Set.copyOf(allowedTools);
     }
 }

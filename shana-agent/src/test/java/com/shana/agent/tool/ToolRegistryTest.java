@@ -58,6 +58,42 @@ class ToolRegistryTest {
     }
 
     /** 测试替身：原样返回入参。 */
+    @Test
+    void shouldValidateRequiredParametersAndTypesAgainstSchema() {
+        Tool search = new Tool() {
+            public String name() {
+                return "search";
+            }
+
+            public String description() {
+                return "测试搜索工具";
+            }
+
+            public String parametersSchema() {
+                return """
+                        {
+                          "type": "object",
+                          "properties": {
+                            "query": {"type": "string"},
+                            "count": {"type": "integer", "minimum": 1}
+                          },
+                          "required": ["query"]
+                        }
+                        """;
+            }
+
+            public String execute(ToolContext context, String arguments) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        ToolRegistry registry = new ToolRegistry(List.of(search));
+
+        assertThat(registry.acceptsArguments("search", "{\"query\":\"Java\",\"count\":1}")).isTrue();
+        assertThat(registry.acceptsArguments("search", "{}")).isFalse();
+        assertThat(registry.acceptsArguments("search", "{\"query\":5}")).isFalse();
+        assertThat(registry.acceptsArguments("search", "{\"query\":\"Java\",\"count\":0}")).isFalse();
+    }
+
     private static final class EchoTool implements Tool {
 
         @Override

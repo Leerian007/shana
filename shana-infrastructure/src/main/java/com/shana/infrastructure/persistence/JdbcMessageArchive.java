@@ -16,9 +16,7 @@ import java.util.List;
 /**
  * 基于 chat_message 表的归档读取。
  *
- * <p>只做两件事：拿最大消息 ID（摘要游标的上界）、按游标往后取一批原文。
- * 不做全文检索、不做时间范围查询——那是其他查询服务的事，
- * 现在只需要"能按顺序把没读过的消息读出来"。
+ * <p>按会话读取摘要游标之后的有限批次，按消息 ID 升序返回。
  */
 @Component
 @ConditionalOnProperty(prefix = "shana.memory", name = "store", havingValue = "jdbc", matchIfMissing = true)
@@ -28,17 +26,6 @@ public class JdbcMessageArchive implements ConversationArchive {
 
     public JdbcMessageArchive(ChatMessageMapper chatMessageMapper) {
         this.chatMessageMapper = chatMessageMapper;
-    }
-
-    @Override
-    public long latestMessageId(String conversationId) {
-        Page<ChatMessageEntity> page = new Page<>(1, 1, false);
-        List<ChatMessageEntity> rows = chatMessageMapper.selectPage(page,
-                        Wrappers.<ChatMessageEntity>lambdaQuery()
-                                .eq(ChatMessageEntity::getConversationId, conversationId)
-                                .orderByDesc(ChatMessageEntity::getId))
-                .getRecords();
-        return rows.isEmpty() ? 0L : rows.get(0).getId();
     }
 
     @Override

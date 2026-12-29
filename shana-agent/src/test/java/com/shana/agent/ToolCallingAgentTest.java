@@ -21,6 +21,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -119,7 +120,7 @@ class ToolCallingAgentTest {
         assertThat(result.content()).isEqualTo("查询失败了");
         assertThat(client.requests.get(1).messages().get(2).content())
                 .startsWith("错误：工具 boom 执行失败")
-                .contains("数据库连不上");
+                .doesNotContain("数据库连不上");
     }
 
     @Test
@@ -153,13 +154,29 @@ class ToolCallingAgentTest {
 
     @Test
     @DisplayName("关闭工具开关后，即使注册了工具也不传给模型")
-    void shouldNotExposeToolsWhenDisabled() {
-        ScriptedLlmClient client = new ScriptedLlmClient(answer("纯对话"));
+    void shouldNotExecuteToolsWhenDisabled() {
+        ScriptedLlmClient client = new ScriptedLlmClient(
+                toolCall("call-1", "echo", "{}"), answer("纯对话"));
 
         ToolRegistry registry = new ToolRegistry(List.of(new EchoTool()));
         new ToolCallingAgent(registryOf(client), registry, false, 3).run(request());
 
         assertThat(client.requests.getFirst().hasTools()).isFalse();
+    }
+
+    @Test
+    void shouldRejectToolOutsideRequestAllowlist() {
+        ScriptedLlmClient client = new ScriptedLlmClient(
+                toolCall("call-1", "echo", "{}"), answer("无需查询"));
+        AgentRequest input = request();
+        AgentRequest restricted = new AgentRequest(input.provider(), input.messages(), input.context(), Set.of("silent"));
+
+        AgentResult result = newAgent(client, List.of(new EchoTool(), new SilentTool()), 3).run(restricted);
+
+        assertThat(client.requests.getFirst().tools()).extracting(com.shana.model.ToolSpec::name)
+                .containsExactly("silent");
+        assertThat(result.toolsUsed()).isEmpty();
+        assertThat(client.requests.get(1).messages().get(2).content()).contains("未获准调用");
     }
 
     @Test

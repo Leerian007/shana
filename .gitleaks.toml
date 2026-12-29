@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "shana-qq-access-token"
+description = "Hardcoded NapCat access token or nonempty default"
+path = '''(?i)(\.ya?ml|\.env(\.[^/\\]+)?)$'''
+regex = '''(?im)^\s*(?:access-token\s*:\s*|SHANA_QQ_ACCESS_TOKEN\s*=\s*)["']?(?:\$\{[A-Z0-9_]+:)?([A-Za-z0-9_./+=-]{8,})["']?\}?(?:\s+#.*)?\s*$'''
+secretGroup = 1
+keywords = ["access-token", "shana_qq_access_token"]

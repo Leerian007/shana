@@ -1,7 +1,5 @@
 package com.shana.memory;
 
-import com.shana.model.ChatMessage;
-
 import java.util.List;
 
 /**
@@ -16,9 +14,6 @@ import java.util.List;
  * 历史消息不完整，长期记忆不成立——这是刻意的约束，不是遗漏。
  */
 public interface ConversationArchive {
-
-    /** 会话中最大的消息 ID；会话不存在或为空时返回 0。 */
-    long latestMessageId(String conversationId);
 
     /**
      * 读取 ID 严格大于 {@code afterMessageId} 的最早一批消息，按 ID 正序。

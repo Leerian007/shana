@@ -52,6 +52,14 @@
 
     <build>
         <plugins>
+            <plugin>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>application-secret.yml</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
             <!-- 只有启动模块需要打成可执行 jar -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>

@@ -19,19 +19,11 @@ public interface LongTermMemory {
     MemorySnapshot load(String conversationId, int maxFacts);
 
     /**
-     * 推进摘要。仅当库里的 {@code covered_message_id} 仍等于 {@code expectedCoveredMessageId} 时生效。
+     * 在同一事务内推进摘要游标并写入事实。游标与预期值不一致时，两项写入都跳过。
+     * 重复事实由存储实现按会话和内容去重。
      *
-     * <p>这是并发保护：两个实例同时给同一个会话做摘要时，只有一个能推进游标，
-     * 另一个的结果被丢弃，避免摘要被"后写完的旧内容"覆盖。
-     *
-     * @return 是否写入成功；false 表示别人已经先推进过，调用方应丢弃本次抽取的事实
+     * @return 是否成功提交本次摘要及事实
      */
-    boolean advanceSummary(String conversationId, String summary, long coveredMessageId, long expectedCoveredMessageId);
-
-    /**
-     * 追加关键信息。重复的条目（同会话、同类别、同主体、同内容）会被忽略。
-     *
-     * @param sourceMessageId 这批信息来自的最大消息 ID，用于回溯
-     */
-    void addFacts(String conversationId, List<MemoryFact> facts, long sourceMessageId);
+    boolean commitSummary(String conversationId, long expectedCoveredMessageId, long coveredMessageId,
+                          String summary, List<MemoryFact> facts);
 }

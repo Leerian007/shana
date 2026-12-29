@@ -108,6 +108,20 @@ class ToolCallingAgentStreamTest {
         assertThat(client.requests.getFirst().tools().getFirst().name()).isEqualTo("echo");
     }
 
+    @Test
+    void shouldRejectMalformedArgumentsWithoutEmittingToolEvent() {
+        ScriptedStreamingClient client = new ScriptedStreamingClient(
+                round(toolCall("call-1", "echo", "{} {}")),
+                round(answer("无法查询"), "无法查询"));
+        RecordingListener listener = new RecordingListener();
+
+        AgentResult result = newAgent(client, List.of(new EchoTool()), 3).run(request(), listener);
+
+        assertThat(listener.tools).isEmpty();
+        assertThat(result.toolsUsed()).isEmpty();
+        assertThat(client.requests.get(1).messages().get(2).content()).contains("参数不符合定义");
+    }
+
     // ---------- 替身与辅助 ----------
 
     private static ToolCallingAgent newAgent(LlmClient client, List<Tool> tools, int maxRounds) {

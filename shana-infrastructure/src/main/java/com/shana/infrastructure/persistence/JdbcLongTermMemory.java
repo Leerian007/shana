@@ -12,6 +12,7 @@ import com.shana.memory.MemoryFact;
 import com.shana.memory.MemorySnapshot;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,15 +52,19 @@ public class JdbcLongTermMemory implements LongTermMemory {
     }
 
     @Override
-    public boolean advanceSummary(String conversationId, String summary, long coveredMessageId, long expectedCoveredMessageId) {
-        return summaryMapper.upsertIfNotAdvanced(conversationId, summary, coveredMessageId, expectedCoveredMessageId) > 0;
-    }
-
-    @Override
-    public void addFacts(String conversationId, List<MemoryFact> facts, long sourceMessageId) {
-        if (facts == null || facts.isEmpty()) {
-            return;
+    @Transactional
+    public boolean commitSummary(String conversationId, long expectedCoveredMessageId, long coveredMessageId,
+                                 String summary, List<MemoryFact> facts) {
+        if (coveredMessageId <= expectedCoveredMessageId) {
+            throw new IllegalArgumentException("摘要游标必须向前推进");
         }
+        int updated = expectedCoveredMessageId == 0
+                ? summaryMapper.upsertInitialSummary(conversationId, summary, coveredMessageId)
+                : summaryMapper.advanceSummary(conversationId, summary, coveredMessageId, expectedCoveredMessageId);
+        if (updated == 0) {
+            return false;
+        }
+
         for (MemoryFact fact : facts) {
             // 重复条目由唯一约束挡掉，这里不做"先查再插"，省一次往返也避免并发写重
             factMapper.insertIgnoreDuplicate(
@@ -67,8 +72,9 @@ public class JdbcLongTermMemory implements LongTermMemory {
                     fact.kind().name(),
                     fact.subject(),
                     fact.content(),
-                    sourceMessageId);
+                    coveredMessageId);
         }
+        return true;
     }
 
     private List<MemoryFact> loadFacts(String conversationId, int maxFacts) {

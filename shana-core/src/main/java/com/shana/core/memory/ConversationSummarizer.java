@@ -109,17 +109,15 @@ public class ConversationSummarizer {
      * 在后台尝试更新当前会话的长期记忆。调用方无需等待，也不需要处理任何异常。
      *
      * <p>之所以把"要不要摘要"的判断也放进异步方法，而不是在请求线程里先判断：
-     * 那需要在主链路上多查一次库，而这里本来就跑在后台，多查两次没有代价。
+     * 那需要在主链路上多查一次库，而这里本来就跑在后台，主链路不必等这次查询。
      */
     @Async
     public void summarizeAsync(String conversationId) {
         try {
             doSummarize(conversationId);
         } catch (Exception e) {
-            // 只记一行可读信息，堆栈降到 debug：摘要失败是常态（模型抖动、超时、JSON 不合规），
-            // 每次都在 warn 级别打满堆栈会把真正的问题淹掉
-            log.warn("会话 {} 的长期记忆更新失败，本次跳过: {}", conversationId, e.toString());
-            log.debug("长期记忆更新失败详情: conversationId={}", conversationId, e);
+            log.warn("会话 {} 的长期记忆更新失败，本次跳过: type={}",
+                    conversationId, e.getClass().getSimpleName());
         }
     }
 
@@ -136,32 +134,24 @@ public class ConversationSummarizer {
             return false;
         }
 
-        long latest = archive.latestMessageId(conversationId);
-        if (latest <= 0) {
-            return false;
-        }
-
         MemorySnapshot snapshot = longTermMemory.load(conversationId, 0);
-        long pending = latest - snapshot.coveredMessageId();
-        if (pending < triggerMessages) {
+        int readLimit = Math.max(triggerMessages, batchSize);
+        List<ArchiveMessage> pending = archive.after(conversationId, snapshot.coveredMessageId(), readLimit);
+        if (pending.size() < triggerMessages) {
             return false;
         }
 
-        List<ArchiveMessage> batch = archive.after(conversationId, snapshot.coveredMessageId(), batchSize);
-        if (batch.isEmpty()) {
-            return false;
-        }
-
+        List<ArchiveMessage> batch = pending.subList(0, Math.min(batchSize, pending.size()));
         SummaryDraft draft = parser.parse(requestDraft(snapshot.summary(), batch));
         long newCovered = batch.get(batch.size() - 1).id();
 
-        if (!longTermMemory.advanceSummary(conversationId, draft.summary(), newCovered, snapshot.coveredMessageId())) {
+        if (!longTermMemory.commitSummary(conversationId, snapshot.coveredMessageId(), newCovered,
+                draft.summary(), draft.facts())) {
             // 另一个实例已经把游标推到更靠后的位置，本次基于旧摘要算出的结果必须丢弃
             log.info("会话 {} 的摘要已被其它实例推进，丢弃本次结果", conversationId);
             return false;
         }
 
-        longTermMemory.addFacts(conversationId, draft.facts(), newCovered);
         log.info("会话 {} 的长期记忆已更新：覆盖到消息 {}，新增事实 {} 条",
                 conversationId, newCovered, draft.facts().size());
         return true;

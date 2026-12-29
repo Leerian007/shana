@@ -236,6 +236,12 @@ export SHANA_LLM_API_KEY=sk-xxx
 > ⚠️ 不要把 key 写进 `application.yml` 的默认值里（`${VAR:sk-xxx}`），
 > 那等于把密钥写进 Git。密钥文件、`.env`、环境变量都在 `.gitignore` 保护范围内。
 
+Maven 构建的应用 JAR 会排除本地密钥文件。部署时通过环境变量提供凭证。
+
+提交前可使用 [Gitleaks](https://github.com/gitleaks/gitleaks) 扫描暂存改动（`gitleaks git --staged --redact`）。
+仓库的规则包含 QQ 令牌的明文配置和环境变量非空默认值。使用 `gitleaks git --redact` 扫描当前分支历史时，仍会找到以前提交中的 QQ 令牌。
+
+
 **向量化模型要单独配一套 key。** DeepSeek 只提供 `/chat/completions`，没有 `/embeddings`，
 所以 RAG 用的 embedding 必须指向另一家（或本地 vLLM）：
 
@@ -502,10 +508,9 @@ POST /api/v1/chat
   → 写消息、读上下文、调模型、回写回复      （主链路，用户已拿到回复）
   → 提交后台任务（@Async，不阻塞、失败不影响回复）
         ├─ 未消化消息 < trigger-messages(20)？  → 直接返回
-        ├─ 取游标之后的 batch-size(50) 条原文
+        ├─ 按会话读取游标之后的有限批次，达到新增消息阈值再生成摘要
         ├─ 调模型：已有摘要 + 新对话 → {summary, facts}
-        ├─ 乐观更新游标（WHERE covered_message_id = 旧值）
-        └─ 成功才写事实；游标没推进说明别的实例先做了，本次结果丢弃
+        └─ 在同一事务内校验旧游标、更新摘要并保存事实
 ```
 
 ### 四个设计取舍
@@ -806,7 +811,7 @@ public interface Tool {
 
 | 配置 | 默认 | 说明 |
 | --- | --- | --- |
-| `shana.agent.enabled` | true | 关掉后模型拿不到任何工具，退化成纯对话。排查"是不是工具带偏了"时用 |
+| `shana.agent.enabled` | true | 关闭时不提供工具清单，也会拦截模型发出的工具请求 |
 | `shana.agent.max-rounds` | 4 | 一次问答内最多几轮"模型 → 工具 → 模型" |
 | `shana.chat.system-prompt` | 内置默认 | 人设提示词（system 角色），配置后**整体替换**内置默认 |
 | `shana.chat.persona-file` | `config/persona.md` | 人设文件，**存在即最高优先**，按修改时间热加载：改完保存，下一次对话即生效，无需重启 |
