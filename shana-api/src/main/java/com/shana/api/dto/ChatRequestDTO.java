@@ -8,10 +8,8 @@ import jakarta.validation.constraints.Size;
  *
  * <p>只做"能不能收"的校验（非空、长度），业务规则不在 DTO 里判断。
  *
- * @param conversationId 会话 ID，例如群聊 ID
- * @param senderId       发送者标识（群成员 ID），可选。
- *                       它不参与生成回复，只随消息一起落库，供后续按人统计、画像与月度总结使用。
- *                       接入真实群聊时应当传入，否则该条消息无法归属到具体成员。
+ * @param conversationId 会话 ID
+ * @param senderId       发送者标识，可选。随消息保存。
  * @param message        用户消息正文
  */
 public record ChatRequestDTO(

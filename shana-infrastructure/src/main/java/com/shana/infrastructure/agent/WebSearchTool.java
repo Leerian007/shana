@@ -23,7 +23,7 @@ import java.util.Map;
  * </ul>
  * 响应结构两家不同，解析分支在 {@link #search} 里收敛，格式化输出对模型统一。
  *
- * <p>安全边界与 {@code GroupMessageStatsTool} 一致：搜索词来自模型但结果是"网页摘要"，
+ * <p>搜索词来自模型但结果是"网页摘要"，
  * 不会把任何网页原文直接注入上下文；条数被夹在 {@code maxResults} 上限内，
  * 防止一次调用把 prompt 撑爆。
  */

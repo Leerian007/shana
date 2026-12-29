@@ -10,7 +10,7 @@ import java.util.Objects;
  * <ul>
  *   <li><b>发给模型</b>：{@code role}、{@code content}，以及工具调用协议需要的
  *       {@code toolCalls}、{@code toolCallId}；</li>
- *   <li><b>只落库</b>：{@code senderId}（群成员 ID），仅用于按人聚合、画像与月度总结，
+ *   <li><b>只落库</b>：{@code senderId}，用于标识消息来源，
  *       传给模型时会被丢弃——模型不知道"谁"说的，也不需要知道。</li>
  * </ul>
  * 反过来，工具协议字段<b>只存在于一次问答的内存里，不落库</b>：
@@ -19,7 +19,7 @@ import java.util.Objects;
  * （"messages with role 'tool' must be a response to a preceding message with 'tool_calls'"）。
  *
  * @param role       角色（模型协议概念：谁在"扮演"什么）
- * @param senderId   群成员标识，仅用于落库分析，不进 prompt
+ * @param senderId   发送者标识，仅用于落库分析，不进 prompt
  * @param content    消息正文；携带工具调用请求的 assistant 消息可以为 {@code null}
  * @param toolCallId 仅 role=tool 时有值，指回被响应的那次调用
  * @param toolCalls  仅 role=assistant 时可能有值，表示"模型要求调这些工具"
@@ -50,7 +50,7 @@ public record ChatMessage(ChatRole role, String senderId, String content,
         return new ChatMessage(ChatRole.SYSTEM, null, content, null, List.of());
     }
 
-    /** 某位群成员发出的消息，带发送者标识。 */
+    /** 用户发出的消息，带发送者标识。 */
     public static ChatMessage user(String senderId, String content) {
         return new ChatMessage(ChatRole.USER, senderId, content, null, List.of());
     }

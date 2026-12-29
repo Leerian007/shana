@@ -61,15 +61,15 @@ class ChatStreamApiTest {
             handler.onRoundStart(1);
             handler.onDelta("你");
             handler.onDelta("好");
-            handler.onComplete(new ChatReply("group-1", "你好", new TokenUsage(3, 2), List.of()));
+            handler.onComplete(new ChatReply("personal-1", "你好", new TokenUsage(3, 2), List.of()));
             return null;
-        }).given(chatService).replyStream(eq("group-1"), nullable(String.class), eq("你好"), any());
+        }).given(chatService).replyStream(eq("personal-1"), nullable(String.class), eq("你好"), any());
 
         MvcResult result = mockMvc.perform(post("/api/v1/chat/stream")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .content("""
-                                {"conversationId":"group-1","senderId":"u-1001","message":"你好"}
+                                {"conversationId":"personal-1","senderId":"u-1001","message":"你好"}
                                 """))
                 .andExpect(request().asyncStarted())
                 .andReturn();
@@ -85,7 +85,7 @@ class ChatStreamApiTest {
         assertThat(body)
                 // 会话号先到，客户端才能确认"连上了、是哪个会话"
                 .contains("event:meta")
-                .contains("{\"conversationId\":\"group-1\"}")
+                .contains("{\"conversationId\":\"personal-1\"}")
                 .contains("event:delta")
                 .contains("{\"text\":\"你\"}")
                 .contains("{\"text\":\"好\"}")
@@ -103,18 +103,18 @@ class ChatStreamApiTest {
             ChatStreamHandler handler = invocation.getArgument(3);
             handler.onRoundStart(1);
             handler.onDelta("我查一下");
-            handler.onTool("group_message_stats");
+            handler.onTool("current_time");
             handler.onRoundStart(2);
-            handler.onDelta("张三");
-            handler.onComplete(new ChatReply("group-1", "张三", TokenUsage.unknown(),
-                    List.of("group_message_stats")));
+            handler.onDelta("12:00");
+            handler.onComplete(new ChatReply("personal-1", "12:00", TokenUsage.unknown(),
+                    List.of("current_time")));
             return null;
         }).given(chatService).replyStream(anyString(), nullable(String.class), anyString(), any());
 
         MvcResult result = mockMvc.perform(post("/api/v1/chat/stream")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"conversationId":"group-1","message":"谁最活跃"}
+                                {"conversationId":"personal-1","message":"现在几点"}
                                 """))
                 .andExpect(request().asyncStarted())
                 .andReturn();
@@ -126,7 +126,7 @@ class ChatStreamApiTest {
         String body = dispatched.getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat(body)
                 .contains("event:tool")
-                .contains("{\"name\":\"group_message_stats\"}")
+                .contains("{\"name\":\"current_time\"}")
                 .contains("event:reset")
                 .contains("{\"round\":2}");
     }
@@ -140,7 +140,7 @@ class ChatStreamApiTest {
         MvcResult result = mockMvc.perform(post("/api/v1/chat/stream")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"conversationId":"group-1","message":"你好"}
+                                {"conversationId":"personal-1","message":"你好"}
                                 """))
                 .andExpect(request().asyncStarted())
                 .andReturn();
@@ -165,7 +165,7 @@ class ChatStreamApiTest {
         mockMvc.perform(post("/api/v1/chat/stream")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"conversationId":"group-1","message":""}
+                                {"conversationId":"personal-1","message":""}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))

@@ -16,8 +16,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 内存版会话上下文，用于本地开发和单元测试。
  *
  * <p>每个会话只保留最近 {@code shana.memory.max-messages} 条消息：
- * 群聊消息量大，无限制累积会让 prompt 迅速超出上下文窗口并推高成本。
- * <p>注意：进程重启后数据丢失，多实例部署时各实例不共享——同一个群在两个实例上
+ * 对话消息量大，无限制累积会让 prompt 迅速超出上下文窗口并推高成本。
+ * <p>注意：进程重启后数据丢失，多实例部署时各实例不共享——同一个会话在两个实例上
  * 会看到两份互不相干的上下文。需要跨实例共享时用 {@code RedisConversationMemory}
  * （{@code shana.memory.store=redis}）。
  * 默认走 PostgreSQL 实现（{@code JdbcConversationMemory}），

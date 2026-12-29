@@ -170,8 +170,8 @@ class OpenAiChatMapperTest {
     @DisplayName("工具声明：type 固定为 function，parameters 嵌成对象而不是转义字符串")
     void shouldSerializeToolSpecAsFunctionObject() throws Exception {
         ChatRequest request = new ChatRequest(LlmProvider.OPENAI_COMPATIBLE, "deepseek-chat",
-                List.of(ChatMessage.user("谁最活跃")), null, null,
-                List.of(new ToolSpec("group_message_stats", "统计发言条数", """
+                List.of(ChatMessage.user("现在几点")), null, null,
+                List.of(new ToolSpec("lookup_days", "查询指定天数内的记录", """
                         {"type":"object","properties":{"days":{"type":"integer"}}}
                         """)));
 
@@ -179,7 +179,7 @@ class OpenAiChatMapperTest {
         JsonNode tool = body.get("tools").get(0);
 
         assertThat(tool.get("type").asText()).isEqualTo("function");
-        assertThat(tool.get("function").get("name").asText()).isEqualTo("group_message_stats");
+        assertThat(tool.get("function").get("name").asText()).isEqualTo("lookup_days");
         // 关键：parameters 必须是对象。写成字符串会被上游当成非法 schema
         assertThat(tool.get("function").get("parameters").isObject()).isTrue();
         assertThat(tool.get("function").get("parameters").get("type").asText()).isEqualTo("object");
@@ -207,7 +207,7 @@ class OpenAiChatMapperTest {
                   "tool_calls": [{
                     "id": "call_abc",
                     "type": "function",
-                    "function": { "name": "group_message_stats", "arguments": "{\\"days\\":7}" }
+                    "function": { "name": "lookup_days", "arguments": "{\\"days\\":7}" }
                   }]
                 },
                 "finish_reason": "tool_calls"
@@ -226,18 +226,18 @@ class OpenAiChatMapperTest {
         assertThat(mapped.content()).isNull();
         assertThat(mapped.hasToolCalls()).isTrue();
         assertThat(mapped.toolCalls()).containsExactly(
-                new ToolCall("call_abc", "group_message_stats", "{\"days\":7}"));
+                new ToolCall("call_abc", "lookup_days", "{\"days\":7}"));
         assertThat(mapped.usage()).isEqualTo(new TokenUsage(30, 12));
     }
 
     @Test
     @DisplayName("回传工具往返：assistant 带 tool_calls，tool 消息带 tool_call_id，content 该省的省")
     void shouldSerializeToolRoundTrip() throws Exception {
-        ChatMessage toolTurn = ChatMessage.toolResult("call_abc", "u-1001：12 条");
+        ChatMessage toolTurn = ChatMessage.toolResult("call_abc", "12:00");
         ChatMessage assistantTurn = ChatMessage.assistantToolCalls(null,
-                List.of(new ToolCall("call_abc", "group_message_stats", "{\"days\":7}")));
+                List.of(new ToolCall("call_abc", "lookup_days", "{\"days\":7}")));
         ChatRequest request = ChatRequest.of(LlmProvider.OPENAI_COMPATIBLE, "deepseek-chat",
-                List.of(ChatMessage.user("谁最活跃"), assistantTurn, toolTurn));
+                List.of(ChatMessage.user("现在几点"), assistantTurn, toolTurn));
 
         JsonNode messages = JSON.readTree(
                 JSON.writeValueAsString(OpenAiChatMapper.toRequest(request, defaults()))).get("messages");
@@ -254,7 +254,7 @@ class OpenAiChatMapperTest {
         JsonNode tool = messages.get(2);
         assertThat(tool.get("role").asText()).isEqualTo("tool");
         assertThat(tool.get("tool_call_id").asText()).isEqualTo("call_abc");
-        assertThat(tool.get("content").asText()).isEqualTo("u-1001：12 条");
+        assertThat(tool.get("content").asText()).isEqualTo("12:00");
     }
 
     @Test

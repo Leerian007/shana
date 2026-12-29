@@ -60,7 +60,7 @@ class OpenAiStreamParserTest {
         OpenAiStreamParser parser = new OpenAiStreamParser(deltas::add);
 
         // 真实上游的顺序：先并发下发两个调用的头部，再分别下发各自的参数碎片
-        parser.accept(toolStartFrame(0, "call_1", "group_message_stats"));
+        parser.accept(toolStartFrame(0, "call_1", "lookup_days"));
         parser.accept(toolStartFrame(1, "call_2", "echo"));
         parser.accept(toolArgsFrame(0, "{\"days\":"));
         parser.accept(toolArgsFrame(1, "{\"text\":\"hi\"}"));
@@ -72,7 +72,7 @@ class OpenAiStreamParserTest {
         assertThat(response.content()).isNull();
         assertThat(response.toolCalls()).hasSize(2);
         assertThat(response.toolCalls().get(0).id()).isEqualTo("call_1");
-        assertThat(response.toolCalls().get(0).name()).isEqualTo("group_message_stats");
+        assertThat(response.toolCalls().get(0).name()).isEqualTo("lookup_days");
         assertThat(response.toolCalls().get(0).arguments()).isEqualTo("{\"days\":7}");
         assertThat(response.toolCalls().get(1).id()).isEqualTo("call_2");
         assertThat(response.toolCalls().get(1).arguments()).isEqualTo("{\"text\":\"hi\"}");

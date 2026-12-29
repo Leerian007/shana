@@ -5,10 +5,10 @@ package com.shana.model;
  */
 public enum ChatRole {
 
-    /** 系统提示词：设定助手的人设与群聊规则 */
+    /** 系统提示词：设定助手的人设与对话规则 */
     SYSTEM,
 
-    /** 用户（群成员）消息 */
+    /** 用户消息 */
     USER,
 
     /** 模型回复 */

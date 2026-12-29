@@ -213,7 +213,7 @@ class ToolCallingAgentTest {
 
     private static AgentRequest request() {
         return new AgentRequest(LlmProvider.OPENAI_COMPATIBLE,
-                List.of(ChatMessage.user("群里谁最活跃")), CONTEXT);
+                List.of(ChatMessage.user("现在几点")), CONTEXT);
     }
 
     private static ChatResponse answer(String content) {

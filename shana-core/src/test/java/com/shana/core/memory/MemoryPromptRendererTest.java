@@ -25,9 +25,9 @@ class MemoryPromptRendererTest {
     @Test
     @DisplayName("只有摘要")
     void shouldRenderSummaryOnly() {
-        String text = MemoryPromptRenderer.render(new MemorySnapshot("群里在讨论发布节奏", 3L, List.of()));
+        String text = MemoryPromptRenderer.render(new MemorySnapshot("之前在讨论发布节奏", 3L, List.of()));
 
-        assertThat(text).contains("群聊长期记忆").contains("摘要：群里在讨论发布节奏").doesNotContain("已知信息");
+        assertThat(text).contains("长期记忆").contains("摘要：之前在讨论发布节奏").doesNotContain("已知信息");
     }
 
     @Test

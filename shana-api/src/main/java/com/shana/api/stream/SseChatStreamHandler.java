@@ -23,7 +23,7 @@ import java.io.IOException;
  * event: meta    {"conversationId":"g1"}                 连接建立，回显会话
  * event: delta   {"text":"你"}                            正文增量，可重复多次
  * event: reset   {"round":2}                              丢弃已展示内容，从头开始
- * event: tool    {"name":"group_message_stats"}           正在执行工具
+ * event: tool    {"name":"current_time"}           正在执行工具
  * event: done    {"content":"...","promptTokens":..}      结束，content 为落库的最终文本
  * event: error   {"code":503,"message":"..."}             失败
  * </pre>

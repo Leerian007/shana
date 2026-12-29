@@ -34,7 +34,7 @@ class ChatApiIntegrationTest {
         mockMvc.perform(post("/api/v1/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"conversationId":"group-1","message":"你好"}
+                                {"conversationId":"personal-1","message":"你好"}
                                 """))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value(503))
@@ -48,10 +48,21 @@ class ChatApiIntegrationTest {
         mockMvc.perform(post("/api/v1/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"conversationId":"group-1","message":"  "}
+                                {"conversationId":"personal-1","message":"  "}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400))
                 .andExpect(jsonPath("$.message", containsString("message")));
+    }
+
+    @Test
+    @DisplayName("历史群会话 ID 在读取记忆之前返回 400")
+    void shouldRejectLegacyConversation() throws Exception {
+        mockMvc.perform(post("/api/v1/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"conversationId":"qq:group:123","message":"你好"}
+                                """))
+                .andExpect(status().isBadRequest());
     }
 }

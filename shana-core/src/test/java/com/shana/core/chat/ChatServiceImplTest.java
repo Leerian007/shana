@@ -51,6 +51,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * 编排逻辑测试：记忆和模型都用 Mockito 替身，不碰真实存储、不发网络请求。
@@ -59,7 +60,7 @@ import static org.mockito.Mockito.verify;
  */
 class ChatServiceImplTest {
 
-    private static final String CONVERSATION_ID = "group-1";
+    private static final String CONVERSATION_ID = "personal-1";
 
     private ConversationMemory memory;
     private LlmClient llmClient;
@@ -79,7 +80,19 @@ class ChatServiceImplTest {
     }
 
     @Test
-    @DisplayName("发送者标识随消息写入上下文，供后续按人统计")
+    @DisplayName("普通和流式请求都不能读写历史群会话")
+    void shouldBlockRetiredGroupSessionsBeforeMemoryAccess() {
+        for (String id : List.of("qq:group:12345", "group-alpha")) {
+            assertThatThrownBy(() -> chatService.reply(id, "user", "hello"))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("群聊会话已停用");
+            assertThatThrownBy(() -> chatService.replyStream(id, "user", "hello", mock(ChatStreamHandler.class)))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("群聊会话已停用");
+        }
+        verifyNoInteractions(memory, llmClient);
+    }
+
+    @Test
+    @DisplayName("发送者标识随消息写入上下文")
     void shouldPersistSenderIdWithUserMessage() {
         given(memory.history(CONVERSATION_ID)).willReturn(List.of());
         given(llmClient.chat(any())).willReturn(
@@ -210,7 +223,7 @@ class ChatServiceImplTest {
     void shouldInjectLongTermMemoryBeforeHistory() {
         LongTermMemory longTermMemory = mock(LongTermMemory.class);
         given(longTermMemory.load(CONVERSATION_ID, 10)).willReturn(new MemorySnapshot(
-                "群里在讨论 Flink 的状态后端",
+                "之前在讨论 Flink 的状态后端",
                 5L,
                 List.of(MemoryFact.of(FactKind.PERSON, "张三", "在学 Flink"))));
         chatService = new ChatServiceImpl(memory, agent, present(longTermMemory), absent(), absent(),
@@ -367,27 +380,27 @@ class ChatServiceImplTest {
     @Test
     @DisplayName("模型调工具时：工具往返不写进记忆，回复里带回工具轨迹与累加用量")
     void shouldExposeToolUsageWithoutPersistingToolMessages() {
-        ToolRegistry tools = new ToolRegistry(List.of(new FixedResultTool("group_message_stats", "u-1001：12 条")));
+        ToolRegistry tools = new ToolRegistry(List.of(new FixedResultTool("current_time", "12:00")));
         agent = new ToolCallingAgent(registry, tools, true, 4);
         chatService = new ChatServiceImpl(memory, agent, absent(), absent(), absent(),
                 LlmProvider.OPENAI_COMPATIBLE, true, PersonaResolver.fixed(""));
 
-        given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("群里谁最活跃")));
+        given(memory.history(CONVERSATION_ID)).willReturn(List.of(ChatMessage.user("现在几点")));
         given(llmClient.chat(any()))
                 .willReturn(new ChatResponse(null, LlmProvider.OPENAI_COMPATIBLE, "test-model",
-                        new TokenUsage(10, 2), List.of(new ToolCall("call-1", "group_message_stats", "{}"))))
-                .willReturn(new ChatResponse("u-1001 最活跃，12 条", LlmProvider.OPENAI_COMPATIBLE,
+                        new TokenUsage(10, 2), List.of(new ToolCall("call-1", "current_time", "{}"))))
+                .willReturn(new ChatResponse("现在是 12:00", LlmProvider.OPENAI_COMPATIBLE,
                         "test-model", new TokenUsage(20, 5)));
 
-        ChatReply reply = chatService.reply(CONVERSATION_ID, "u-1001", "群里谁最活跃");
+        ChatReply reply = chatService.reply(CONVERSATION_ID, "u-1001", "现在几点");
 
-        assertThat(reply.content()).isEqualTo("u-1001 最活跃，12 条");
-        assertThat(reply.toolsUsed()).containsExactly("group_message_stats");
+        assertThat(reply.content()).isEqualTo("现在是 12:00");
+        assertThat(reply.toolsUsed()).containsExactly("current_time");
         // 两次模型调用的用量都要算进来，只报最后一轮会低估成本
         assertThat(reply.usage().totalTokens()).isEqualTo(37);
         // 记忆里只有用户消息和最终回复：tool 消息脱离 tool_calls 就无法被上游接受
         verify(memory, times(2)).append(eq(CONVERSATION_ID), any(ChatMessage.class));
-        verify(memory).append(CONVERSATION_ID, ChatMessage.assistant("u-1001 最活跃，12 条"));
+        verify(memory).append(CONVERSATION_ID, ChatMessage.assistant("现在是 12:00"));
     }
 
     @Test

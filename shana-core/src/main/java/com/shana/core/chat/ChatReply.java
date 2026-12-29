@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 一次群聊问答的结果。
+ * 一次个人问答的结果。
  *
  * <p>只暴露业务需要的信息，不把 {@code LlmClient}、厂商字段等实现细节漏给上层。
  *

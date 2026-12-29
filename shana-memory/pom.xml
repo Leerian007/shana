@@ -12,7 +12,7 @@
 
     <artifactId>shana-memory</artifactId>
     <name>shana-memory</name>
-    <description>群聊上下文与长期记忆管理（当前提供内存实现）</description>
+    <description>会话上下文与长期记忆管理（当前提供内存实现）</description>
 
     <dependencies>
         <dependency>

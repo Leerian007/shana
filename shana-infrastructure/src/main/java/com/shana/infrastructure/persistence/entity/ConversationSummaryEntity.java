@@ -10,7 +10,7 @@ import java.time.OffsetDateTime;
 /**
  * conversation_summary 表的持久化对象。
  *
- * <p>主键就是会话 ID：一个群只保留一版当前摘要，历史版本没有查询需求。
+ * <p>主键就是会话 ID：一个会话只保留一版当前摘要，历史版本没有查询需求。
  */
 @Data
 @TableName("conversation_summary")

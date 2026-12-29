@@ -20,7 +20,7 @@ import java.util.Objects;
  *
  * <p>与内存实现的关键差异：<b>只限制读取条数，不删除历史数据</b>。
  * 内存版为了省内存会把超出窗口的消息丢掉，而数据库里的全量历史是后续
- * 长期记忆、群聊月度总结的原料，删掉就再也拿不回来了。
+ * 长期记忆、历史回溯的原料，删掉就再也拿不回来了。
  *
  * <p>用 {@code @ConditionalOnProperty} 与 {@code InMemoryConversationMemory} 二选一：
  * 设 {@code shana.memory.store=memory} 可切回内存实现，单元测试与离线演示时用得上。

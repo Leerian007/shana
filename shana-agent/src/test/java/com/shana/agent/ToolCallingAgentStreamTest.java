@@ -115,7 +115,7 @@ class ToolCallingAgentStreamTest {
     }
 
     private static AgentRequest request() {
-        return new AgentRequest(PROVIDER, List.of(ChatMessage.user("群里谁最活跃")), CONTEXT);
+        return new AgentRequest(PROVIDER, List.of(ChatMessage.user("现在几点")), CONTEXT);
     }
 
     private static ChatResponse answer(String content) {

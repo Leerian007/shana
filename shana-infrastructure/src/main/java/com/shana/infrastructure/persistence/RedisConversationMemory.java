@@ -19,7 +19,7 @@ import java.util.Objects;
  * <p>定位：只保存"喂给模型的最近 N 条消息"，是<strong>热数据</strong>，不是历史存档。
  * 与 {@code JdbcConversationMemory} 的区别在于它有 TTL——会话冷下来就自动过期，
  * 不会像 PostgreSQL 那样无限累积。需要长期保留的全量历史仍应落 PostgreSQL
- * （按人统计、画像、月度总结都依赖那份数据）。
+ * （长期记忆依赖完整历史）。
  *
  * <p>数据结构选 LIST 而不是 ZSET / Hash：
  * 消息天然有序且只追加，{@code LPUSH} 把新消息放头部是 O(1)，

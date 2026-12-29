@@ -5,7 +5,7 @@ import com.shana.model.ToolSpec;
 /**
  * Agent 可调用的工具。
  *
- * <p>检索、群聊统计、提醒等能力都以 Tool 的形式接入，由模型通过工具调用（function calling）选择执行。
+ * <p>检索、提醒等能力都以 Tool 的形式接入，由模型通过工具调用（function calling）选择执行。
  * 新增工具只需实现本接口并注册为 Spring Bean，{@link ToolRegistry} 会自动收集。
  *
  * <p>实现约定：

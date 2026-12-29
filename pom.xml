@@ -18,13 +18,12 @@
     <packaging>pom</packaging>
 
     <name>shana</name>
-    <description>Java AI 应用平台：群聊 AI 助手</description>
+    <description>Java AI 应用平台：个人 AI 助手</description>
 
     <modules>
         <module>shana-common</module>
         <module>shana-model</module>
         <module>shana-rag</module>
-        <module>shana-report</module>
         <module>shana-core</module>
         <module>shana-infrastructure</module>
         <module>shana-memory</module>
@@ -59,11 +58,6 @@
             <dependency>
                 <groupId>com.shana</groupId>
                 <artifactId>shana-rag</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.shana</groupId>
-                <artifactId>shana-report</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

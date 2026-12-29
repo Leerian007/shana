@@ -7,7 +7,7 @@ import com.shana.model.ChatMessage;
 /**
  * {@link ChatMessage} 与 Redis 中存储的字符串之间的转换。
  *
- * <p>用 JSON 而不是 {@code role|senderId|content} 这类自定义分隔符：群聊消息里
+ * <p>用 JSON 而不是 {@code role|senderId|content} 这类自定义分隔符：对话消息里
  * 什么字符都可能出现（换行、竖线、引号），手写分隔符迟早会被一条特殊消息打穿。
  *
  * <p>特意不做"解析失败返回 null"的容错：Redis 里出现解析不了的值，说明写入端已经坏了

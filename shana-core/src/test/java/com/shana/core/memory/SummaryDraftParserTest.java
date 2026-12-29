@@ -22,10 +22,10 @@ class SummaryDraftParserTest {
     @DisplayName("标准 JSON 直接解析")
     void shouldParsePlainJson() {
         SummaryDraft draft = parser.parse("""
-                {"summary":"群里在讨论 Flink 的状态后端","facts":[{"kind":"PERSON","subject":"张三","content":"在学 Flink"}]}
+                {"summary":"之前在讨论 Flink 的状态后端","facts":[{"kind":"PERSON","subject":"张三","content":"在学 Flink"}]}
                 """);
 
-        assertThat(draft.summary()).isEqualTo("群里在讨论 Flink 的状态后端");
+        assertThat(draft.summary()).isEqualTo("之前在讨论 Flink 的状态后端");
         assertThat(draft.facts()).containsExactly(MemoryFact.of(FactKind.PERSON, "张三", "在学 Flink"));
     }
 

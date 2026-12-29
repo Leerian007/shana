@@ -23,7 +23,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
- * 群聊问答接口。
+ * 个人问答接口。
  *
  * <p>Controller 只做"收参数 → 调用服务 → 转响应"，业务编排在 {@link ChatService} 里。
  *
@@ -32,7 +32,7 @@ import java.util.concurrent.RejectedExecutionException;
  *   <li>{@code POST /api/v1/chat} —— 生成完一次性返回，接入方最省事；</li>
  *   <li>{@code POST /api/v1/chat/stream} —— SSE 边生成边推，适合有界面的场景。</li>
  * </ul>
- * 两者共用同一套记忆与摘要逻辑，因此"用哪个接口"不影响上下文与统计数据。
+ * 两者共用同一套记忆与摘要逻辑，因此"用哪个接口"不影响上下文。
  */
 @RestController
 @RequestMapping("/api/v1/chat")

@@ -1,14 +1,13 @@
 # shana
 
-一个以 Java 为核心的 AI 应用平台，第一阶段目标是跑通工程骨架，后续逐步演进为群聊 AI 助手：
-接入云端 / 本地 / 自建微调模型，管理群聊上下文与长期记忆，支持 RAG、Agent 与工具调用。
+Shana 是一个基于 Java 的个人 AI 助手。
+支持多种模型接入、会话记忆、个人知识库检索与工具调用。
 
 当前已完成：工程骨架（分层结构、统一响应、异常处理、健康检查、本地基础设施编排）、
 OpenAI 兼容协议的模型适配层、`POST /api/v1/chat` 问答链路、基于 PostgreSQL 的会话持久化、
 可切换的 Redis 上下文、长期记忆（滚动摘要 + 关键信息抽取）、
 **RAG**（文档切分 + Embedding + pgvector 向量检索），
 以及 **Agent / 工具调用**（模型自主决定查数据，多轮往返后作答）。
-**尚未实现** 群成员画像与多 Agent 协作。
 
 ---
 
@@ -42,13 +41,12 @@ OpenAI 兼容协议的模型适配层、`POST /api/v1/chat` 问答链路、基�
 | `shana-common` | 统一响应 `Result`、错误码 `ErrorCode`、业务异常 `BusinessException` | 无 |
 | `shana-model` | 统一模型调用入口 `LlmClient` / `StreamingLlmClient`、`EmbeddingClient`、消息/请求/响应模型、`LlmClientRegistry` 路由 | common |
 | `shana-rag` | RAG 领域层：文档切分、知识库编排、向量存储端口 | common, model |
-| `shana-report` | 群聊分析领域层：月度统计模型、报表编排、Markdown 渲染、话题归纳 | common, model |
 | `shana-core` | 核心业务接口与领域模型，编排记忆/知识库，把"调模型 + 调工具"交给 Agent | common, model, memory, rag, agent |
-| `shana-infrastructure` | 数据访问（MyBatis-Plus + PostgreSQL）、Flyway 迁移、`ConversationMemory` 与 `VectorStore` 的实现、需要真实资源的工具（群聊统计）、报表取数与落盘 | common, core, memory, rag, agent, report |
-| `shana-memory` | 群聊上下文与长期记忆管理 | common, model |
+| `shana-infrastructure` | 数据访问（MyBatis-Plus + PostgreSQL）、Flyway 迁移、`ConversationMemory` 与 `VectorStore` 的实现、联网搜索工具 | common, core, memory, rag, agent |
+| `shana-memory` | 会话上下文与长期记忆管理 | common, model |
 | `shana-agent` | Agent 循环、工具扩展点与注册表、多轮工具调用编排 | common, model |
 | `shana-channel-qq` | QQ 渠道：OneBot v11 客户端、事件解析、准入策略、消息聚合与分段发送 | core |
-| `shana-api` | Controller、VO、全局异常处理、SSE 事件适配与流式线程池 | common, core, rag, report |
+| `shana-api` | Controller、VO、全局异常处理、SSE 事件适配与流式线程池 | common, core, rag |
 | `shana-application` | 装配所有模块，提供启动类与配置，唯一的可执行 jar | 全部模块 |
 
 依赖图（`──▶` 表示"依赖"，箭头指向被依赖方）：
@@ -61,12 +59,11 @@ shana-model ──▶ common
 shana-memory ──▶ model, common
 shana-agent  ──▶ model, common
 shana-rag    ──▶ model, common
-shana-report ──▶ model, common
 
 shana-core   ──▶ model, memory, rag, agent
 
-shana-infrastructure ──▶ core, memory, rag, agent, report   （由此传递依赖 model、common）
-shana-api            ──▶ core, rag, report   （由此传递依赖 model、common）
+shana-infrastructure ──▶ core, memory, rag, agent   （由此传递依赖 model、common）
+shana-api            ──▶ core, rag   （由此传递依赖 model、common）
 shana-channel-qq     ──▶ core                （渠道只认 ChatService，不认识 HTTP 与存储）
 
 shana-application    ──▶ api, core, infrastructure, model, memory, agent, channel-qq
@@ -126,20 +123,11 @@ shana/
 │       ├── memory/             # 长期记忆编排：摘要生成、结果解析、prompt 渲染
 │       └── health/             # 核心服务示例：SystemHealthService
 │
-├── shana-report/
-│   └── src/main/java/com/shana/report/
-│       ├── ReportPeriod.java / GroupActivity.java        # 周期与统计结果
-│       ├── GroupActivitySource.java / ReportRepository.java  # 取数与存储端口
-│       ├── MonthlyReportService.java                     # 编排：取数→总结→渲染→入库→归档
-│       ├── NarrativeGenerator.java                       # AI 话题归纳（失败降级）
-│       └── MarkdownReportRenderer.java                   # 纯函数渲染
-│
 ├── shana-infrastructure/
 │   └── src/main/java/com/shana/infrastructure/
-│       ├── config/             # MyBatis-Plus 配置、知识库装配、报表装配
-│       ├── agent/              # 工具实现：群聊发言统计
-│       ├── report/             # 报表落盘与每月定时任务
-│       └── persistence/        # 上下文 / 长期记忆 / 知识库 / 报表实现，实体与 Mapper
+│       ├── config/             # MyBatis-Plus 配置、知识库装配
+│       ├── agent/              # 工具实现：联网搜索
+│       └── persistence/        # 上下文 / 长期记忆 / 知识库实现，实体与 Mapper
 │
 ├── shana-memory/
 │   └── src/main/java/com/shana/memory/
@@ -169,7 +157,7 @@ shana/
 │
 ├── shana-api/
 │   └── src/main/java/com/shana/api/
-│       ├── controller/         # HealthController、ChatController（含 /stream）、KnowledgeController、ReportController
+│       ├── controller/         # HealthController、ChatController（含 /stream）、KnowledgeController
 │       ├── dto/ vo/            # 请求体与响应体
 │       ├── stream/             # SSE 事件适配：SseChatStreamHandler、ClientGoneException
 │       ├── config/             # 流式问答专用线程池
@@ -400,14 +388,14 @@ mvn -pl shana-application test -Dtest=LiveChatSmokeTest
 - `shana-infrastructure/src/main/resources/db/migration/V2__add_sender_id_to_chat_message.sql`
 - `shana-infrastructure/src/main/resources/db/migration/V3__create_long_term_memory.sql`（`conversation_summary` + `memory_fact`，见下方「长期记忆」）
 - `shana-infrastructure/src/main/resources/db/migration/V4__create_rag_tables.sql`（`rag_document` + `rag_chunk`，含 pgvector 扩展，见下方「RAG」）
-- `shana-infrastructure/src/main/resources/db/migration/V5__create_group_monthly_report.sql`（`group_monthly_report`，见下方「群聊月度报表」）
+- V5 仅为兼容已部署的数据库保留。群月报接口、生成任务和统计工具已下线，历史表与 `reports/` 文件保留。
 
 ```
 chat_message
 ├── id               BIGSERIAL     主键，自增
-├── conversation_id  VARCHAR(64)   会话/群聊标识，由调用方提供
+├── conversation_id  VARCHAR(64)   会话标识，由调用方提供
 ├── role             VARCHAR(16)   system / user / assistant / tool（小写）
-├── sender_id        VARCHAR(64)   发送者标识（群成员 ID），可空；V2 新增
+├── sender_id        VARCHAR(64)   发送者标识，可空；V2 新增
 ├── content          TEXT
 └── created_at       TIMESTAMPTZ   默认 now()
 索引：idx_chat_message_conversation_id_desc (conversation_id, id DESC)
@@ -416,13 +404,12 @@ chat_message
 
 三个刻意的设计取舍：
 
-1. **没有单独的 conversation 表**。当前没有任何会话级属性要存（群名、人设 prompt 都还没做），
-   先建一张只有主键的空表属于过度设计。等需要按群配置时再加迁移脚本。
+1. 当前通过 `conversation_id` 区分会话。旧群会话前缀 `qq:group:` 和 `group-` 已停用，请为个人会话选择新 ID。
 2. **不删除超窗口的历史消息**。内存实现为了省内存会淘汰旧消息，
-   但数据库里的全量历史是长期记忆、群聊月度总结的原料。
+   但数据库里的全量历史是长期记忆、历史追溯的依据。
    窗口只限制"读多少条"（`LIMIT`），不删数据。
 3. **`sender_id` 只为留存，不回填历史、不造默认值**。V2 之前写入的消息确实没采集过发送者，
-   补一个假值会让"真的没传"和"就是这个人"混在一起，直接污染后续统计。
+   补一个假值会让"真的没传"和"就是这个人"混在一起，影响历史记录的准确性。
    分析时用 `sender_id IS NOT NULL` 或 `role = 'user'` 过滤即可。
    该字段不参与问答链路，拼 prompt 时不会被读取。
 
@@ -450,14 +437,14 @@ SHANA_MEMORY_STORE=memory FLYWAY_ENABLED=false mvn -pl shana-application spring-
 
 ### Redis 会话上下文
 
-启用 `store=redis` 后，每个群聊对应一个 key：`shana:chat:{conversationId}`，
+启用 `store=redis` 后，每个会话对应一个 key：`shana:chat:{conversationId}`，
 结构是 LIST，新消息 `LPUSH` 到头部、`LTRIM` 裁到 `shana.memory.max-messages` 条，
 每次写入刷新 `shana.memory.ttl`（默认 `24h`）。读的时候反向遍历即时间正序。
 
 三个必须知道的取舍：
 
 1. **Redis 只存热窗口，不是历史存档。** 会话冷下来就会过期，超出窗口的消息直接丢弃。
-   需要长期保留、按人统计、做月度总结的全量消息仍然只有 `jdbc` 实现会落库。
+   需要长期保留的全量消息仍然只有 `jdbc` 实现会落库。
    换句话说：**Redis 替代的是 `memory` 的"上下文"角色，不能替代 PostgreSQL 的"存档"角色**。
 2. **不做静默降级。** Redis 连不上时 `append` / `history` 直接抛异常，接口返回 503。
    这比"悄悄丢掉上下文、助手答得莫名其妙"更容易排查。
@@ -473,15 +460,9 @@ SHANA_MEMORY_STORE=memory FLYWAY_ENABLED=false mvn -pl shana-application spring-
 -- 查看各会话的消息条数
 SELECT conversation_id, count(*) FROM chat_message GROUP BY conversation_id;
 
--- 查看某个群最近的对话
+-- 查看某个会话最近的对话
 SELECT id, role, sender_id, content, created_at FROM chat_message
-WHERE conversation_id = 'group-1' ORDER BY id DESC LIMIT 10;
-
--- 按成员统计发言量（sender_id 为空的记录是 V2 之前的历史数据或未传 senderId 的消息）
-SELECT sender_id, count(*) AS messages
-FROM chat_message
-WHERE conversation_id = 'group-1' AND sender_id IS NOT NULL
-GROUP BY sender_id ORDER BY messages DESC;
+WHERE conversation_id = 'personal-1' ORDER BY id DESC LIMIT 10;
 ```
 
 ---
@@ -498,7 +479,7 @@ GROUP BY sender_id ORDER BY messages DESC;
 ### 两张表
 
 ```sql
-conversation_summary                 -- 一个群一版，主键即 conversation_id
+conversation_summary                 -- 一个会话一版，主键即 conversation_id
 ├── summary             TEXT         -- 滚动摘要，300 字以内
 └── covered_message_id  BIGINT       -- 已消化到哪条消息（游标 + 乐观锁）
 
@@ -530,8 +511,8 @@ POST /api/v1/chat
 ### 四个设计取舍
 
 1. **增量而不是全量重算。** 每次只喂"旧摘要 + 新一批消息"。全量重算更准，但成本随对话量线性涨，
-   活跃群跑两周就喂不进上下文了。
-2. **游标即乐观锁。** 多实例同时摘要同一个群时，只有把 `covered_message_id` 推进成功的那一个写库。
+   高频对话持续两周就喂不进上下文了。
+2. **游标即乐观锁。** 多实例同时摘要同一个会话时，只有把 `covered_message_id` 推进成功的那一个写库。
    代价是偶尔白跑一次模型调用，远好过旧摘要覆盖新摘要。
 3. **失败绝不影响主链路。** 模型超时、返回坏 JSON、队列满，都只记日志。
    游标没动，下次对话会重新触发，不会丢数据。
@@ -542,7 +523,7 @@ POST /api/v1/chat
 
 ```
 [system] 你是 Shana……
-[system] 【群聊长期记忆】摘要：…… / 已知信息：- 张三：在学 Flink
+[system] 【长期记忆】摘要：…… / 已知信息：- 张三：在学 Flink
 [user]   那 checkpoint 呢
 [assistant] ……
 ```
@@ -554,10 +535,10 @@ POST /api/v1/chat
 
 ```sql
 SELECT conversation_id, left(summary, 60), covered_message_id FROM conversation_summary;
-SELECT kind, subject, content FROM memory_fact WHERE conversation_id = 'group-1' ORDER BY id DESC;
+SELECT kind, subject, content FROM memory_fact WHERE conversation_id = 'personal-1' ORDER BY id DESC;
 ```
 
-日志里会看到：`群聊 group-1 的长期记忆已更新：覆盖到消息 42，新增事实 3 条`。
+日志里会看到：`会话 personal-1 的长期记忆已更新：覆盖到消息 42，新增事实 3 条`。
 
 相关配置：
 
@@ -574,8 +555,8 @@ SELECT kind, subject, content FROM memory_fact WHERE conversation_id = 'group-1'
 
 | 层 | 来源 | 用途 |
 | --- | --- | --- |
-| 短期上下文 | 群聊消息（窗口内） | 接住刚才的话 |
-| 长期记忆 | 群聊消息（滚动摘要 + 事实） | 记住这个群的历史 |
+| 短期上下文 | 对话消息（窗口内） | 接住刚才的话 |
+| 长期记忆 | 对话消息（滚动摘要 + 事实） | 记住会话历史 |
 | **知识库** | **人上传的文档** | **回答"手册里怎么说"** |
 
 ### 三层结构
@@ -591,7 +572,7 @@ SELECT kind, subject, content FROM memory_fact WHERE conversation_id = 'group-1'
 ```sql
 rag_document                                              -- 一篇文档一行
 ├── title        VARCHAR(200)
-├── source       VARCHAR(500)                             -- 文件路径 / URL / 群号
+├── source       VARCHAR(500)                             -- 文件路径 / URL
 ├── content_hash CHAR(64)   UNIQUE                        -- 正文 SHA-256，上传幂等靠它
 └── chunk_count  INT
 
@@ -635,7 +616,7 @@ POST /api/v1/knowledge/documents
 ```
 POST /api/v1/chat
   → system 人设
-  → 【群聊长期记忆】（若有）
+  → 【长期记忆】（若有）
   → 【参考资料】（若有命中且相似度达标）
   → 最近 20 条历史
   → 调模型
@@ -748,7 +729,7 @@ SELECT id, left(content, 30), (embedding::real[])[1:3] FROM rag_chunk LIMIT 5;
 
 ## Agent：工具调用
 
-模型看不到数据库，也统计不了群里谁发言最多。**工具就是给它装的手和眼**：它自己判断要不要查、查什么，
+模型可以通过工具读取当前时间、检索网页。模型选择调用哪个工具，
 代码只负责把结果递回去。
 
 ### 一次问答里发生了什么
@@ -757,7 +738,7 @@ SELECT id, left(content, 30), (embedding::real[])[1:3] FROM rag_chunk LIMIT 5;
 POST /api/v1/chat
   → 组装 prompt（人设 + 长期记忆 + 检索资料 + 历史）
   → Agent 第 1 轮：模型返回 tool_calls
-      → 执行 group_message_stats(conversationId=当前群)
+      → 执行 current_time()
       → 把 assistant(tool_calls) + tool(结果) 追加进消息列表
   → Agent 第 2 轮：模型基于查询结果作答
   → 只把最终回复写进对话记忆
@@ -770,7 +751,7 @@ POST /api/v1/chat
 
 **① 会话 ID 不从模型参数里读。**
 `ToolContext(conversationId, senderId)` 由调用方传入。如果让模型在 `arguments` 里填 `conversationId`，
-它就可能（幻觉或被诱导）去查另一个群——一个只该读本群的工具，变成跨群泄露的入口。
+就可能访问其他会话的数据。
 
 **② 工具失败不中断对话。**
 执行异常转成一条文本回填给模型，由它决定怎么向用户解释。抛异常就整段失败，等于模型一调错工具
@@ -798,7 +779,6 @@ public interface Tool {
 
 | 工具 | 作用 | 参数 |
 | --- | --- | --- |
-| `group_message_stats` | 按 `sender_id` 统计当前群最近 N 天每位成员的发言条数 | `days`（1~90，默认 7） |
 | `current_time` | 当前日期、时间与星期（东八区），回答"现在几点""今天星期几" | 无 |
 | `web_search` | 联网搜索最新信息（新闻、价格、版本号等时效性问题） | `query`（必填）、`count`（1~上限，默认 5）、`freshness`（day/week/month/year，可选但强烈建议） |
 
@@ -811,9 +791,6 @@ public interface Tool {
 可能拿到三个月前的收评）。传 `day` 会映射成 Tavily 的 `time_range=day` / 博查的
 `freshness=oneDay`，只返回近期结果；工具同时把每条结果的发布时间带进上下文，
 模型才能判断"这条是不是今天的"。日期对不上时正确行为是说明没搜到，而不是拿旧数据充数。
-
-对外壳和参数的信任度是刻意区分的：`days` 越界会被夹到 1~90（模型给 1000 天也照查 90 天），
-参数不是 JSON 就回落默认值。**参数不完美不该让整次回答失败**。
 
 模型能看到的工具**永远只有代码里注册的这几个**：`ToolRegistry` 只收集 Spring 容器里的
 `Tool` Bean，模型无法自己"发明"工具，也不存在把任意指令交给 shell 的通道。
@@ -851,13 +828,13 @@ gitignore，个人设定不进仓库。
 ```bash
 # 问一个必须查数据的问题
 curl -X POST http://localhost:18080/api/v1/chat -H "Content-Type: application/json" \
-  -d '{"conversationId":"group-1","senderId":"u-1001","message":"这个群最近一周谁发言最多？"}'
+  -d '{"conversationId":"personal-1","senderId":"u-1001","message":"现在几点？"}'
 ```
 
-预期 `data.toolsUsed` 为 `["group_message_stats"]`，日志里能看到：
+预期 `data.toolsUsed` 为 `["current_time"]`，日志里能看到：
 
 ```
-本次回答调用了工具: conversationId=group-1, tools=[group_message_stats], rounds=2
+本次回答调用了工具: conversationId=personal-1, tools=[current_time], rounds=2
 ```
 
 `toolsUsed` 为空说明模型没查就直接答了。先检查工具说明是否写清楚"什么时候该用"——
@@ -865,144 +842,11 @@ curl -X POST http://localhost:18080/api/v1/chat -H "Content-Type: application/js
 
 ---
 
-## 群聊月度报表
-
-把 `chat_message` 里的全量历史按月聚合成一份可读报表：谁在说话、哪天最热闹、几点最活跃、
-这个月主要在聊什么。统计靠 SQL 聚合，话题靠模型归纳，两者互不阻塞。
-
-### 统计口径
-
-只算**成员发言**：`role = 'user'` 且 `sender_id IS NOT NULL`。
-
-- 助手自己的回复不计入。它不是群里的"人"，算进去会让"人均发言"失真——
-  而且助手说得越多（群越活跃）人均反而越高，逻辑是反的；
-- 未带 `sender_id` 的历史消息同样排除，否则会凭空多出一个匿名成员。
-
-这个条件只写在一处（`GroupReportMapper.xml` 的 `memberMessages` 片段），
-所有查询都 include 它，保证"总条数""排行之和""每日之和""每小时之和"永远对得上。
-总条数由成员行加总得出，而不是另跑一次 `count(*)`——两次查询之间若有新消息写入，
-报表里的数字就会自相矛盾。
-
-### 批量任务
-
-| 项 | 说明 |
-| --- | --- |
-| 触发 | `@Scheduled` 每月 1 号 02:30，周期固定为**上月**（1 号跑当月只有几小时数据） |
-| 范围 | 只跑该月有成员发言的群，不给死群生成全零报表 |
-| 失败 | 单群失败不中断整批，失败清单随结果返回 |
-| 多实例 | 会重复跑（无分布式锁）。重跑幂等，结果一致，代价只是多花几次模型调用 |
-
-### 接口
-
-```bash
-# 批量生成上月（不传 period 即为上月）
-curl -X POST "http://localhost:18080/api/v1/reports/monthly"
-
-# 指定周期批量生成
-curl -X POST "http://localhost:18080/api/v1/reports/monthly?period=2026-10"
-
-# 单群生成/重跑（覆盖语义）
-curl -X POST "http://localhost:18080/api/v1/reports/monthly/group-alpha?period=2026-10"
-
-# 列表（摘要，不含 Markdown 正文）
-curl "http://localhost:18080/api/v1/reports/monthly?period=2026-10"
-
-# 详情（含 narrative 与 Markdown 全文）
-curl "http://localhost:18080/api/v1/reports/monthly/group-alpha?period=2026-10"
-```
-
-`period` 一律可选，缺省为上个月；格式错返回 400，没有报表返回 404，
-报表能力未装配（`store=redis`）返回 503。
-
-### 输出样例
-
-```text
-# 群聊月度报告 · 2026 年 10 月
-
-- 群：`group-alpha`
-- 周期：2026-10-01 ~ 2026-10-31
-- 生成时间：2026-11-05 16:19
-
-## 概览
-
-| 指标 | 数值 |
-| --- | --- |
-| 成员发言 | 105 条 |
-| 活跃成员 | 5 人 |
-| 人均发言 | 21.0 条 |
-| 最活跃的一天 | 10-18（14 条） |
-| 最活跃时段 | 21:00–22:00 |
-| 无发言天数 | 17 天 |
-
-## 本月话题
-
-- 多次提到订单表分库分片键选 user_id 还是 order_id，以及跨库查询是否上宽表
-- 反复讨论压测脚本 QPS 到 8000 报错，以及双十一大促压测方案要提前定
-...
-```
-
-每日与时段两张表都会**补零**：`group by` 只返回有消息的日期，渲染时补全整月 / 24 小时。
-"11 号到 15 号一条都没有"本身就是结论，不能因为查询没返回这几行就消失。
-
-### 配置
-
-```yaml
-shana:
-  report:
-    enabled: true                 # 总开关；同时要求 memory.store=jdbc
-    archive:
-      enabled: true               # Markdown 落盘（副本，库里的记录才是主）
-      dir: ./reports              # 目录结构 <dir>/<yyyy-MM>/<群名>.md
-    narrative:
-      enabled: true               # 关掉只出统计数字，不调模型
-      max-samples: 120            # 送模型的样本条数上限
-    schedule:
-      enabled: true               # 多实例部署时只开一个
-      cron: "0 30 2 1 * ?"
-```
-
-`reports/` 已加入 `.gitignore`：它是生成物，主数据在 `group_monthly_report` 表。
-
-### 四个设计取舍
-
-1. **统计与渲染分离**。`GroupActivity` 只放算出来的数字，条形图长度、Top N 截断、
-   百分比小数位都在渲染层决定。换输出格式（HTML、Excel）不用重新计算统计。
-2. **报表存 Markdown 全文而不只是明细**。报表是快照，半年后看到的 10 月报表必须和当时
-   发出去的一致；只存明细再重新渲染，渲染逻辑一改历史报表就变了。代价是几 KB 冗余。
-3. **失败分级**。话题总结失败 → 降级，报表照出并写明原因；落盘失败 → 降级，记日志；
-   取数或入库失败 → 抛出。"没有总结"和"总结失败"必须能区分，否则会被误读成"这个群没聊什么"。
-4. **抽样均匀而不是取后 N 条**。`ORDER BY created_at DESC LIMIT 120` 只会反映月末的话题。
-   实现上先用窗口函数给整月消息编号，再按 `ceil(总数/limit)` 等间隔取点。
-
-### 验证
-
-```bash
-# 1. 造点历史数据后生成
-curl -X POST "http://localhost:18080/api/v1/reports/monthly?period=2026-10"
-
-# 2. 文件落在这里
-ls reports/2026-10/
-
-# 3. 核对口径：报表里的条数应等于下面这条 SQL 的 counted_msgs
-psql -d shana -c "
-select conversation_id,
-       count(*) as raw_msgs,
-       count(*) filter (where role='user' and sender_id is not null) as counted_msgs
-from chat_message
-where created_at >= '2026-10-01' and created_at < '2026-11-01'
-group by conversation_id;"
-```
-
-实测（169 条造数据 + 2 条干扰数据）：`group-alpha` 原始 107 条 → 报表 105 条、5 人，
-排行之和个人字数与概览一致；每日 31 行、时段 24 行；3 个群批量生成耗时 3.5 秒。
-
----
-
 ## 流式问答（SSE）
 
 `POST /api/v1/chat/stream` 把一次回答拆成多个事件推出：模型每吐几个字，客户端就能看到几个字，
 不必等整段生成完。原来那个 `POST /api/v1/chat` 保持不变，两者共用同一套记忆、检索与摘要逻辑，
-**用哪个接口不影响上下文与统计数据**。
+**用哪个接口不影响上下文**。
 
 ### 事件协议
 
@@ -1010,7 +854,7 @@ group by conversation_id;"
 event: meta    {"conversationId":"g1"}            连接建立，回显会话
 event: delta   {"text":"你"}                       正文增量，可重复多次
 event: reset   {"round":2}                         丢弃已展示内容，从头开始
-event: tool    {"name":"group_message_stats"}      正在执行工具
+event: tool    {"name":"current_time"}      正在执行工具
 event: done    {"content":"...","promptTokens":..} 结束，content 为落库的最终文本
 event: error   {"code":503,"message":"..."}        失败
 ```
@@ -1030,7 +874,7 @@ event: error   {"code":503,"message":"..."}        失败
 const resp = await fetch('/api/v1/chat/stream', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-  body: JSON.stringify({ conversationId: 'group-1', senderId: 'u-1001', message: '谁最活跃' })
+  body: JSON.stringify({ conversationId: 'personal-1', senderId: 'u-1001', message: '现在几点' })
 });
 const reader = resp.body.getReader();
 const decoder = new TextDecoder();
@@ -1123,7 +967,6 @@ curl -N -X POST http://localhost:18080/api/v1/chat/stream \
 
 实测（DeepSeek，593 字回答）：`meta` 214ms、首个 `delta` 826ms、357 个 delta 帧在 2.4 秒内陆续到达、
 `done` 3230ms；流式文本与 `done.content` 都是 593 字，完全一致。
-工具轮次：`tool` 事件 1098ms → `reset` 1104ms → 正文 1506ms 起流，`toolsUsed=["group_message_stats"]`。
 中途强行断开连接：库里只留用户消息、没有半截回复，日志只有两条 debug（无 ERROR）。
 
 ---
@@ -1131,8 +974,8 @@ curl -N -X POST http://localhost:18080/api/v1/chat/stream \
 ## 接入 QQ（NapCat + OneBot v11）
 
 把 QQ 接进来不需要改动问答链路：渠道模块只依赖 `ChatService`，
-所以上下文、长期记忆、RAG、工具调用全都自动复用，`conversationId` 从「群聊 ID」换成
-`qq:group:<群号>` / `qq:private:<QQ号>` 即可。
+私聊复用上下文、长期记忆、RAG 和工具调用，使用 `qq:private:<QQ号>` 作为会话 ID。
+当前默认关闭 QQ 接入，启用前请设置 `SHANA_QQ_USERS` 限制可访问的账号。
 
 ```
 QQ 服务器 ──▶ NapCat（协议端，寄生官方 NTQQ）──▶ OneBot v11（WebSocket）
@@ -1161,7 +1004,7 @@ NapCat 不逆向协议，而是无头运行官方 QQ 客户端再翻译成 OneBo
 2. 手机 QQ 扫码登录（这个号之后就只能被 NapCat 占用，手机端会被挤下线）；
 3. 进 WebUI → **网络配置** → 新建 → **WebSocket 服务器**：
    - 端口 `3001`
-   - Token 可留空；填了就要和下面 `SHANA_QQ_ACCESS_TOKEN` 一致
+   - 设置新的 Token，并确保和下面 `SHANA_QQ_ACCESS_TOKEN` 一致
    - `message_format` 建议显式设为 `array`（默认即是）
 
 > 方向很容易搞反：**本服务是客户端，NapCat 是服务端**。
@@ -1172,9 +1015,9 @@ NapCat 不逆向协议，而是无头运行官方 QQ 客户端再翻译成 OneBo
 ```bash
 export SHANA_QQ_ENABLED=true
 export SHANA_QQ_WS_URL=ws://127.0.0.1:3001
-# 可选：只允许特定群与用户
-export SHANA_QQ_GROUPS=123456789,987654321
-export SHANA_QQ_USERS=
+# 配置 NapCat 令牌和允许使用的个人账号
+export SHANA_QQ_ACCESS_TOKEN='<与 NapCat 配置一致的令牌>'
+export SHANA_QQ_USERS='<你的 QQ 号>'
 ```
 
 对应 `application.yml` 的 `shana.qq.*`，关键几项：
@@ -1184,8 +1027,7 @@ export SHANA_QQ_USERS=
 | `enabled` | false | 关闭时不起线程、不连网，日志干净 |
 | `ws-url` | `ws://127.0.0.1:3001` | 正向 WS 地址 |
 | `access-token` | 空 | 与 NapCat 网络配置一致 |
-| `require-at` | true | 群聊必须 @ 才回 |
-| `group-whitelist` / `user-whitelist` | 空 | 空表示不限制 |
+| `user-whitelist` | 空 | 空表示不限制，请填写本人 QQ 号 |
 | `debounce-window` | 900ms | 连续消息的聚合窗口 |
 | `reply-max-chars` | 1200 | 单条上限，超过分段 |
 | `heartbeat-interval` | 30s | 兼作断线探测，`0s` 关闭 |
@@ -1198,7 +1040,7 @@ export SHANA_QQ_USERS=
 ```
 
 1. 用另一个号**私聊**机器人发「你好」；
-2. 把机器人拉进群，**@ 它**问「今天谁发言最多」——会走工具调用查库；
+2. 发送「现在几点」检查时间工具调用。
 3. 连发三条短消息，应当合并成一次提问、只回一条。
 
 ### 4. 回复规则
@@ -1207,8 +1049,7 @@ export SHANA_QQ_USERS=
 | --- | --- |
 | 好友私聊 | 回复（私聊没有 @ 概念） |
 | 群临时会话 / 陌生人 | **不回复**（`private-sub-types` 只放行 `friend`） |
-| 群聊 @ 机器人 | 回复 |
-| 群聊没 @ | 不回复 |
+| 群聊 | 不回复 |
 | 自己发出的消息（回显） | 不回复，否则会自己回自己 |
 | 纯图片 / 纯表情 | 不回复（正文为空） |
 | 重复推送的同一 `message_id` | 只处理一次（断线重连会重发） |
@@ -1217,10 +1058,10 @@ export SHANA_QQ_USERS=
 
 ### 5. 几个刻意的取舍
 
-- **不做流式**：群聊逐字输出会变成几十条消息，刷屏且无法撤回。攒完整段再按 1200 字分段发送，
+- **不做流式**：逐字输出会变成几十条消息，刷屏且无法撤回。攒完整段再按 1200 字分段发送，
   段间留 400ms，避免被当成刷屏；
 - **900ms 滑动窗口**：IM 里「一句话拆三条」太常见，逐条问模型既贵又答非所问；
-- **首段带引用**：群里同时多人提问时，引用原消息能立刻说明在答谁，后续分段不再引用；
+- **首段带引用**：分段时只引用一次原消息。
 - **只实现正向 WS**：不用在本服务上开端口。若 NapCat 在内网、本服务在外网，需要反向 WS，
   那要额外引入 `spring-boot-starter-websocket` 并加一个端点，当前未实现。
 
@@ -1294,7 +1135,7 @@ SERVER_PORT
 ```bash
 curl -X POST http://localhost:18080/api/v1/chat \
   -H "Content-Type: application/json" \
-  -d '{"conversationId":"group-1","senderId":"u-1001","message":"你好"}'
+  -d '{"conversationId":"personal-1","senderId":"u-1001","message":"你好"}'
 ```
 
 ```json
@@ -1302,7 +1143,7 @@ curl -X POST http://localhost:18080/api/v1/chat \
   "code": 200,
   "message": "success",
   "data": {
-    "conversationId": "group-1",
+    "conversationId": "personal-1",
     "content": "你好，我是 Shana。",
     "promptTokens": 42,
     "completionTokens": 18,
@@ -1311,18 +1152,17 @@ curl -X POST http://localhost:18080/api/v1/chat \
 }
 ```
 
-`toolsUsed` 是这次回答实际调用过的工具名（按执行顺序）。问"群里谁最活跃"而模型真的查了库，
-这里会是 `["group_message_stats"]`；为空说明它只是凭上下文作答。
+`toolsUsed` 按执行顺序列出工具名。模型调用了时间工具时，
+这里会是 `["current_time"]`；为空说明它只是凭上下文作答。
 排查"AI 答得不对"时先看这个字段——很多时候问题不在模型，而在于它压根没去查。
 
 | 入参 | 校验 | 说明 |
 | --- | --- | --- |
 | `conversationId` | 非空、≤64 | 会话维度，用于隔离上下文 |
-| `senderId` | 可选、≤64 | 发送者标识（群成员 ID）。**不参与生成回复**，只随消息落库供后续按人统计使用 |
+| `senderId` | 可选、≤64 | 发送者标识。**不参与生成回复**，只随消息落库 |
 | `message` | 非空、≤2000 | 用户消息正文 |
 
-> `senderId` 是数据采集字段：它存在 `chat_message.sender_id` 里，拼 prompt 时不会被读取。
-> 接入真实群聊时应当传入，否则该条消息无法归属到具体成员（历史数据不回填，也不造默认值）。
+> `senderId` 保存到 `chat_message.sender_id`，不会作为模型消息正文发送。
 
 失败场景：参数不合法返回 `400`；没有可用模型适配器（未配置 api-key）或上游调用失败返回 `503`。
 两种失败都使用统一响应结构，`data` 为 `null`。
@@ -1480,7 +1320,7 @@ curl "http://localhost:18080/api/v1/knowledge/search?q=你的问题&topK=10"
 
 1. ~~**模型适配器**：实现 `OpenAiCompatibleLlmClient`~~ ✅ 已完成（覆盖绝大多数云端与自建推理服务）；
    待补：超时、重试、`OllamaLlmClient`。
-2. ~~**群聊对话链路**：`ChatService` 编排"组装 system prompt + 取上下文 + 调模型 + 回写上下文"，
+2. ~~**个人对话链路**：`ChatService` 编排"组装 system prompt + 取上下文 + 调模型 + 回写上下文"，
    对外提供 `POST /api/v1/chat`~~ ✅ 已完成。
 3. ~~**持久化**：建表 + Flyway 迁移 + MyBatis-Plus Mapper，把上下文与消息落到 PostgreSQL~~ ✅ 已完成。
 4. ~~**Redis 会话状态**：多实例共享上下文，替换 `InMemoryConversationMemory`~~
@@ -1492,16 +1332,13 @@ curl "http://localhost:18080/api/v1/knowledge/search?q=你的问题&topK=10"
    ✅ 已完成（TextSplitter + OpenAI 兼容 /embeddings + pgvector HNSW，检索结果独立注入 prompt）；
    待补：PDF/Word 解析、混合检索（向量 + 关键词）、rerank、多租户知识库隔离。
 7. ~~**Agent / Tool Calling**：基于 `Tool` 扩展点实现单轮工具调用，再演进到多轮编排~~
-   ✅ 已完成（`ToolCallingAgent` 多轮循环 + 轮次上限兜底 + 首个真实工具「群聊发言统计」）；
+   ✅ 已完成（`ToolCallingAgent` 多轮循环 + 轮次上限兜底 + 时间查询和联网搜索）；
    待补：一次性并行调用、工具级超时、多 Agent 协作。
-8. ~~**群聊分析与月度总结**：批量任务 + 报表输出~~
-   ✅ 已完成（SQL 聚合 + AI 话题归纳 + Markdown 报表 + 每月 1 号定时任务 + 生成/查询接口）；
-   待补：按周/按人报表、报表对比（环比上月）、HTML 可视化、导出 Excel。
-9. ~~**流式输出**：把 `POST /api/v1/chat` 扩展为 SSE，边生成边返回，避免长时间等待~~
+8. ~~**流式输出**：把 `POST /api/v1/chat` 扩展为 SSE，边生成边返回，避免长时间等待~~
    ✅ 已完成（`POST /api/v1/chat/stream`，`meta`/`delta`/`reset`/`tool`/`done`/`error` 六类事件，
    工具轮次与纯文本共用一套循环，客户端断开即停止生成）；
    待补：流式过程中的空闲超时检测、多实例下的连接粘性与限流。
-10. ~~**QQ 渠道**：把群聊/私聊消息接进来，复用同一套问答链路~~
+9. ~~**QQ 渠道**：把私聊消息接进来，复用同一套问答链路~~
     ✅ 已完成（`shana-channel-qq`：NapCat 正向 WS + OneBot v11，准入策略、防抖聚合、分段发送，
     默认关闭，`SHANA_QQ_ENABLED=true` 打开）；
     待补：反向 WS（NapCat 在外网时）、图片/语音理解、好友申请自动处理、多渠道（飞书/企微）适配。

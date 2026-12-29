@@ -5,6 +5,8 @@ import com.shana.agent.AgentListener;
 import com.shana.agent.AgentRequest;
 import com.shana.agent.AgentResult;
 import com.shana.agent.tool.ToolContext;
+import com.shana.common.api.ErrorCode;
+import com.shana.common.exception.BusinessException;
 import com.shana.core.memory.ConversationSummarizer;
 import com.shana.core.memory.MemoryPromptRenderer;
 import com.shana.memory.ConversationMemory;
@@ -117,6 +119,10 @@ public class ChatServiceImpl implements ChatService {
      * 同时历史里已经包含刚写入的这条（时间正序），不需要再单独追加。
      */
     private List<ChatMessage> prepare(String conversationId, String senderId, String message) {
+        // 旧 OneBot 群号和早期 REST 群会话都使用全局 ID，禁止复用其历史、摘要及事实。
+        if (conversationId.startsWith("qq:group:") || conversationId.startsWith("group-")) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "群聊会话已停用，请使用个人会话 ID");
+        }
         // senderId 随消息落库，同时也传给工具上下文——工具可以据此判断"谁在问"
         conversationMemory.append(conversationId, ChatMessage.user(senderId, message));
 

@@ -6,8 +6,10 @@ import com.shana.agent.tool.ToolRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -30,22 +32,27 @@ class AgentWiringTest {
     private ToolRegistry toolRegistry;
 
     @Test
+    @DisplayName("月报接口已从 Spring MVC 移除")
+    void shouldNotExposeReportEndpoints(
+            @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings) {
+        assertThat(mappings.getHandlerMethods().keySet())
+                .flatExtracting(mapping -> mapping.getPatternValues())
+                .noneMatch(path -> path.startsWith("/api/v1/reports"));
+    }
+
+    @Test
     @DisplayName("Agent 由 ToolCallingAgent 实现，问答链路拿到的不是空壳")
     void shouldWireToolCallingAgent() {
         assertThat(agent).isInstanceOf(ToolCallingAgent.class);
     }
 
     @Test
-    @DisplayName("群聊统计工具被自动注册，说明书内容可用于模型判断")
-    void shouldRegisterGroupMessageStatsTool() {
-        assertThat(toolRegistry.names()).contains("group_message_stats");
-        assertThat(toolRegistry.find("group_message_stats")).isPresent();
-        assertThat(toolRegistry.specs())
-                .anySatisfy(spec -> {
-                    assertThat(spec.name()).isEqualTo("group_message_stats");
-                    // 说明里必须写清"什么时候用"，否则模型不会主动调用
-                    assertThat(spec.description()).contains("发言");
-                    assertThat(spec.parametersSchema()).contains("days");
-                });
+    @DisplayName("时间工具正常注册，群统计工具已下线")
+    void shouldRegisterPersonalTools() {
+        assertThat(toolRegistry.names()).contains("current_time").doesNotContain("group_message_stats");
+        assertThat(toolRegistry.specs()).anySatisfy(spec -> {
+            assertThat(spec.name()).isEqualTo("current_time");
+            assertThat(spec.description()).contains("时间");
+        });
     }
 }

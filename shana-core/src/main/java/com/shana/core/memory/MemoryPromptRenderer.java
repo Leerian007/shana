@@ -25,7 +25,7 @@ public final class MemoryPromptRenderer {
             return "";
         }
 
-        StringBuilder text = new StringBuilder("【群聊长期记忆】以下是你之前记住的信息，回答时可以自然使用，不必逐条复述。\n");
+        StringBuilder text = new StringBuilder("【长期记忆】以下是你之前记住的信息，回答时可以自然使用，不必逐条复述。\n");
 
         if (snapshot.summary() != null && !snapshot.summary().isBlank()) {
             text.append("摘要：").append(snapshot.summary().strip()).append('\n');

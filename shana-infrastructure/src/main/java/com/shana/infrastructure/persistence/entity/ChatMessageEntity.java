@@ -22,13 +22,13 @@ public class ChatMessageEntity {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    /** 会话/群聊标识 */
+    /** 会话标识 */
     private String conversationId;
 
     /** 角色，存小写字符串：system / user / assistant / tool */
     private String role;
 
-    /** 发送者标识（群成员 ID），system / assistant 消息为空；供后续按人统计与画像使用 */
+    /** 发送者标识，system / assistant 消息为空 */
     private String senderId;
 
     private String content;
