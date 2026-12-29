@@ -196,7 +196,7 @@ shana:
     # 正向 WS：后端主动连 NapCat。NapCat 那边建的是「WebSocket 服务器」（默认端口 3001）
     ws-url: ${SHANA_QQ_WS_URL:ws://127.0.0.1:3001}
     # 与 NapCat 网络配置里的 token 一致；留空表示不鉴权
-    access-token: ${SHANA_QQ_ACCESS_TOKEN:VC7V6Lw4Kzkr295QVuVB1nfdqKBcZSHlMCA90MYACz4}
+    access-token: ${SHANA_QQ_ACCESS_TOKEN:}
     api-timeout: ${SHANA_QQ_API_TIMEOUT:10s}
     # 心跳兼作"断线探测"：NAT 会悄悄掐掉空闲长连接，不发包就发现不了
     heartbeat-interval: ${SHANA_QQ_HEARTBEAT:30s}

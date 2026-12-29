@@ -49,8 +49,8 @@ class LiveChatSmokeTest {
 
     @BeforeEach
     void requireOptIn() {
-//        assumeTrue(System.getenv("SHANA_RUN_LIVE_TEST") != null,
-//                "未设置 SHANA_RUN_LIVE_TEST，跳过真实模型调用（会消耗 token）");
+        assumeTrue(System.getenv("SHANA_RUN_LIVE_TEST") != null,
+                "未设置 SHANA_RUN_LIVE_TEST，跳过真实模型调用（会消耗 token）");
         assumeTrue(properties.apiKey() != null && !properties.apiKey().isBlank(),
                 "未配置 api-key，跳过真实模型调用");
     }
